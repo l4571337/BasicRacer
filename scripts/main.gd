@@ -1,0 +1,358 @@
+extends Node3D
+
+var track: RaceTrack
+var car: RacerCar
+var camera: Camera3D
+var menu: TrackMenu
+var best_times: BestTimes
+var hud_layer: CanvasLayer
+var lap_label: Label
+var speed_label: Label
+var track_label: Label
+var time_label: Label
+var last_lap_label: Label
+var best_lap_label: Label
+var drift_label: Label
+var lap: int = 1
+var race_active: bool = false
+var current_track_type: int = RaceTrack.TrackType.OVAL
+var race_time: float = 0.0
+var last_lap_time: float = 0.0
+
+var _checkpoints: Array[bool] = [false, false, false]
+var _previous_progress: float = RaceTrack.START_PROGRESS
+var _camera_look_target: Vector3 = Vector3.ZERO
+var _skip_camera_update: bool = false
+
+
+func _ready() -> void:
+    get_viewport().msaa_3d = Viewport.MSAA_4X
+    _setup_input()
+    best_times = BestTimes.new()
+    _build_environment()
+
+    track = RaceTrack.new()
+    track.track_type = current_track_type
+    add_child(track)
+
+    car = RacerCar.new()
+    car.track = track
+    add_child(car)
+
+    _build_camera()
+    _build_hud()
+
+    menu = TrackMenu.new()
+    menu.best_times = best_times
+    menu.track_selected.connect(start_race)
+    add_child(menu)
+
+    restart_race()
+    show_track_menu()
+
+
+func _process(delta: float) -> void:
+    if not race_active:
+        return
+
+    race_time += delta
+    if _skip_camera_update:
+        _skip_camera_update = false
+    else:
+        _update_camera(delta)
+    update_race_progress()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+    if not race_active:
+        return
+
+    if event.is_action_pressed(&"menu"):
+        show_track_menu()
+        get_viewport().set_input_as_handled()
+    elif event.is_action_pressed(&"reset"):
+        restart_race()
+        get_viewport().set_input_as_handled()
+
+
+func start_race(track_type: int) -> void:
+    car.set_physics_process(false)
+    _release_driving_inputs()
+    current_track_type = track_type
+    last_lap_time = 0.0
+
+    if track == null or track.track_type != track_type:
+        _replace_track(track_type)
+
+    restart_race()
+    race_active = true
+    hud_layer.visible = true
+    menu.close_menu()
+    car.set_physics_process(true)
+
+
+func show_track_menu() -> void:
+    race_active = false
+    car.set_physics_process(false)
+    car.reset_to(car.global_transform)
+    _release_driving_inputs()
+    hud_layer.visible = false
+    menu.open_menu()
+
+
+func _replace_track(track_type: int) -> void:
+    var old_track: RaceTrack = track
+    remove_child(old_track)
+    old_track.queue_free()
+
+    track = RaceTrack.new()
+    track.track_type = track_type
+    add_child(track)
+    car.track = track
+
+
+func restart_race() -> void:
+    lap = 1
+    race_time = 0.0
+    _checkpoints = [false, false, false]
+    _previous_progress = RaceTrack.START_PROGRESS
+    car.reset_to(track.get_start_transform())
+    _snap_camera()
+    _skip_camera_update = true
+    _update_hud()
+
+
+func update_race_progress() -> void:
+    if not race_active or track == null or car == null:
+        return
+
+    var info: Dictionary = track.get_track_info(car.global_position)
+    var progress: float = float(info.progress)
+
+    if progress >= 0.20 and progress <= 0.30:
+        _checkpoints[0] = true
+    if progress >= 0.45 and progress <= 0.55:
+        _checkpoints[1] = true
+    if progress >= 0.70 and progress <= 0.80:
+        _checkpoints[2] = true
+
+    var crossed_finish: bool = _previous_progress > 0.85 and progress < 0.15
+    if crossed_finish and _has_all_checkpoints():
+        last_lap_time = race_time
+        best_times.record_lap(current_track_type, last_lap_time)
+        race_time = 0.0
+        lap += 1
+        _checkpoints = [false, false, false]
+
+    _previous_progress = progress
+    _update_hud()
+
+
+func _has_all_checkpoints() -> bool:
+    return _checkpoints[0] and _checkpoints[1] and _checkpoints[2]
+
+
+func _build_environment() -> void:
+    var environment: Environment = Environment.new()
+    environment.background_mode = Environment.BG_COLOR
+    environment.background_color = Color("8bd3ff")
+    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color = Color("ffffff")
+    environment.ambient_light_energy = 0.5
+
+    var world_environment: WorldEnvironment = WorldEnvironment.new()
+    world_environment.environment = environment
+    add_child(world_environment)
+
+    var sunlight: DirectionalLight3D = DirectionalLight3D.new()
+    sunlight.rotation_degrees = Vector3(-55.0, -35.0, 0.0)
+    sunlight.light_color = Color("ffffff")
+    sunlight.light_energy = 0.85
+    sunlight.shadow_enabled = true
+    add_child(sunlight)
+
+    var grass_material: StandardMaterial3D = StandardMaterial3D.new()
+    grass_material.albedo_color = Color("3f7f3f")
+    grass_material.roughness = 1.0
+    grass_material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+    grass_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+
+    var ground: MeshInstance3D = MeshInstance3D.new()
+    var plane: PlaneMesh = PlaneMesh.new()
+    plane.size = Vector2(2000.0, 2000.0)
+    ground.mesh = plane
+    ground.material_override = grass_material
+    ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(ground)
+
+    var ground_body: StaticBody3D = StaticBody3D.new()
+    var ground_collision: CollisionShape3D = CollisionShape3D.new()
+    var ground_shape: BoxShape3D = BoxShape3D.new()
+    ground_shape.size = Vector3(2000.0, 0.2, 2000.0)
+    ground_collision.shape = ground_shape
+    ground_collision.position.y = -0.1
+    ground_body.add_child(ground_collision)
+    add_child(ground_body)
+
+    var scenery: ComicScenery = ComicScenery.new()
+    add_child(scenery)
+
+
+func _build_camera() -> void:
+    camera = Camera3D.new()
+    camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+    camera.fov = 68.0
+    camera.near = 0.1
+    camera.far = 500.0
+    add_child(camera)
+    camera.current = true
+
+
+func _build_hud() -> void:
+    hud_layer = CanvasLayer.new()
+    add_child(hud_layer)
+
+    lap_label = Label.new()
+    lap_label.name = "LapLabel"
+    lap_label.position = Vector2(24.0, 18.0)
+    _style_label(lap_label, 30)
+    hud_layer.add_child(lap_label)
+
+    speed_label = Label.new()
+    speed_label.name = "SpeedLabel"
+    speed_label.position = Vector2(24.0, 60.0)
+    _style_label(speed_label, 24)
+    hud_layer.add_child(speed_label)
+
+    track_label = Label.new()
+    track_label.name = "TrackLabel"
+    track_label.position = Vector2(24.0, 100.0)
+    _style_label(track_label, 18)
+    hud_layer.add_child(track_label)
+
+    time_label = Label.new()
+    time_label.name = "TimeLabel"
+    _style_label(time_label, 28)
+    hud_layer.add_child(time_label)
+    _set_right_label_layout(time_label, 18.0, 58.0)
+
+    last_lap_label = Label.new()
+    last_lap_label.name = "LastLapLabel"
+    _style_label(last_lap_label, 18)
+    hud_layer.add_child(last_lap_label)
+    _set_right_label_layout(last_lap_label, 64.0, 88.0)
+
+    best_lap_label = Label.new()
+    best_lap_label.name = "BestLapLabel"
+    _style_label(best_lap_label, 18)
+    hud_layer.add_child(best_lap_label)
+    _set_right_label_layout(best_lap_label, 90.0, 114.0)
+
+    drift_label = Label.new()
+    drift_label.name = "DriftLabel"
+    drift_label.text = "DRIFT!"
+    _style_label(drift_label, 30)
+    drift_label.add_theme_color_override("font_color", Color("ffd95a"))
+    hud_layer.add_child(drift_label)
+    drift_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+    drift_label.offset_left = -120.0
+    drift_label.offset_top = 18.0
+    drift_label.offset_right = 120.0
+    drift_label.offset_bottom = 58.0
+    drift_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    drift_label.visible = false
+
+    var controls_label: Label = Label.new()
+    controls_label.text = "WASD / Arrows: Drive    |    W+S: Drift    |    R: Restart    |    Esc: Tracks"
+    _style_label(controls_label, 18)
+    hud_layer.add_child(controls_label)
+    controls_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+    controls_label.offset_left = 24.0
+    controls_label.offset_top = -48.0
+    controls_label.offset_right = -24.0
+    controls_label.offset_bottom = -18.0
+    controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _set_right_label_layout(label: Label, top: float, bottom: float) -> void:
+    label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    label.offset_left = -360.0
+    label.offset_top = top
+    label.offset_right = -24.0
+    label.offset_bottom = bottom
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+func _style_label(label: Label, font_size: int) -> void:
+    label.add_theme_font_size_override("font_size", font_size)
+    label.add_theme_color_override("font_color", Color.WHITE)
+    label.add_theme_color_override("font_outline_color", Color("17202a"))
+    label.add_theme_constant_override("outline_size", 5)
+
+
+func _snap_camera() -> void:
+    var car_transform: Transform3D = car.global_transform
+    var forward: Vector3 = -car_transform.basis.z
+    camera.global_position = car_transform.origin - forward * 8.0 + Vector3.UP * 4.2
+    _camera_look_target = car_transform.origin + forward * 4.0 + Vector3.UP * 0.8
+    camera.look_at(_camera_look_target, Vector3.UP)
+    camera.reset_physics_interpolation()
+
+
+func _update_camera(delta: float) -> void:
+    var car_transform: Transform3D = car.get_global_transform_interpolated()
+    var forward: Vector3 = -car_transform.basis.z
+    var desired_position: Vector3 = car_transform.origin - forward * 8.0 + Vector3.UP * 4.2
+    var desired_target: Vector3 = car_transform.origin + forward * 4.0 + Vector3.UP * 0.8
+    var weight: float = 1.0 - exp(-6.0 * delta)
+    camera.global_position = camera.global_position.lerp(desired_position, weight)
+    _camera_look_target = _camera_look_target.lerp(desired_target, weight)
+    camera.look_at(_camera_look_target, Vector3.UP)
+
+
+func _update_hud() -> void:
+    if lap_label != null:
+        lap_label.text = "Lap %d" % lap
+    if speed_label != null and car != null:
+        speed_label.text = "%d km/h" % roundi(car.get_speed_kmh())
+    if track_label != null:
+        track_label.text = RaceTrack.get_track_name(current_track_type)
+    if time_label != null:
+        time_label.text = "Time " + BestTimes.format_time(race_time)
+    if last_lap_label != null:
+        last_lap_label.text = "Last " + _optional_time(last_lap_time)
+    if best_lap_label != null and best_times != null:
+        best_lap_label.text = "Best " + _optional_time(best_times.get_best_time(current_track_type))
+    if drift_label != null and car != null:
+        drift_label.visible = car.is_drifting()
+
+
+func _optional_time(seconds: float) -> String:
+    if seconds <= 0.0:
+        return "--:--.---"
+    return BestTimes.format_time(seconds)
+
+
+func _setup_input() -> void:
+    _bind_keys(&"accelerate", [KEY_W, KEY_UP])
+    _bind_keys(&"brake", [KEY_S, KEY_DOWN])
+    _bind_keys(&"steer_left", [KEY_A, KEY_LEFT])
+    _bind_keys(&"steer_right", [KEY_D, KEY_RIGHT])
+    _bind_keys(&"reset", [KEY_R])
+    _bind_keys(&"menu", [KEY_ESCAPE])
+
+
+func _bind_keys(action: StringName, keys: Array) -> void:
+    if InputMap.has_action(action):
+        return
+
+    InputMap.add_action(action)
+    for key in keys:
+        var event: InputEventKey = InputEventKey.new()
+        event.physical_keycode = key
+        InputMap.action_add_event(action, event)
+
+
+func _release_driving_inputs() -> void:
+    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
+        Input.action_release(action)
