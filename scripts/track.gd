@@ -7,6 +7,9 @@ const TRACK_COUNT: int = 3
 const SEGMENTS: int = 512
 const START_PROGRESS: float = 0.025
 const GROUND_Y: float = -1.0
+const BARRIER_OFFSET: float = 0.65
+const BARRIER_COLLISION_OFFSET: float = 0.25
+const BARRIER_COLLISION_HEIGHT: float = 2.2
 
 var track_type: int = TrackType.ALPINE
 var track_width: float = 11.0
@@ -43,6 +46,7 @@ func _ready() -> void:
     _build_center_points()
     _build_track_meshes()
     _build_embankments()
+    _build_guardrails()
 
 
 func center_at(progress: float) -> Vector3:
@@ -262,6 +266,106 @@ func _build_embankments() -> void:
             indices.append(c)
             indices.append(d)
         _add_mesh(vertices, normals, indices, material, "TrackEmbankment")
+
+
+func _build_guardrails() -> void:
+    var wall_color: Color = Color("e8edf2")
+    var rail_color: Color = Color("d94b3d")
+    var shoulder_color: Color = Color("426b3d")
+    match track_type:
+        TrackType.CANYON:
+            wall_color = Color("f2c14e")
+            rail_color = Color("9b6545")
+            shoulder_color = Color("9b6545")
+        TrackType.RALLY:
+            wall_color = Color("e8d8b0")
+            rail_color = Color("d94b3d")
+            shoulder_color = Color("5d4932")
+
+    var wall_material: StandardMaterial3D = _make_material(wall_color, 0.9)
+    var rail_material: StandardMaterial3D = _make_material(rail_color, 0.85)
+    var shoulder_material: StandardMaterial3D = _make_material(shoulder_color, 1.0)
+    var post_transforms: Array = []
+
+    for side in [-1.0, 1.0]:
+        var shoulder_offset: float = side * (track_width * 0.5 + BARRIER_OFFSET * 0.5)
+        _add_ring(shoulder_offset, BARRIER_OFFSET, 0.0, shoulder_material)
+
+        var wall: Dictionary = _make_barrier_strip(side, BARRIER_OFFSET, -0.12, 0.72)
+        _add_mesh(wall.vertices, wall.normals, wall.indices, wall_material, "GuardrailWall")
+        var rail: Dictionary = _make_barrier_strip(side, BARRIER_OFFSET, 0.72, 0.94)
+        _add_mesh(rail.vertices, rail.normals, rail.indices, rail_material, "GuardrailRail")
+
+        var collision: Dictionary = _make_barrier_strip(
+            side,
+            BARRIER_COLLISION_OFFSET,
+            -0.35,
+            BARRIER_COLLISION_HEIGHT
+        )
+        var collision_name: String = "GuardrailCollisionLeft" if side < 0.0 else "GuardrailCollisionRight"
+        _add_collision(collision.vertices, collision.indices, collision_name)
+
+        for i in range(0, SEGMENTS, 16):
+            var progress: float = float(i) / float(SEGMENTS)
+            var lateral: Vector3 = normal_at(progress)
+            var surface_normal: Vector3 = surface_normal_at(progress)
+            var tangent: Vector3 = tangent_at(progress)
+            var basis: Basis = Basis(lateral, surface_normal, tangent)
+            var offset: float = side * (track_width * 0.5 + BARRIER_OFFSET)
+            var position: Vector3 = center_at(progress) + lateral * offset + surface_normal * 0.46
+            post_transforms.append(Transform3D(basis, position))
+
+    _add_guardrail_posts(post_transforms, rail_material)
+
+
+func _make_barrier_strip(side: float, offset: float, bottom_height: float, top_height: float) -> Dictionary:
+    var vertices: PackedVector3Array = PackedVector3Array()
+    var normals: PackedVector3Array = PackedVector3Array()
+    var indices: PackedInt32Array = PackedInt32Array()
+
+    for i in range(SEGMENTS + 1):
+        var progress: float = float(i) / float(SEGMENTS)
+        var lateral: Vector3 = normal_at(progress) * side
+        var surface_normal: Vector3 = surface_normal_at(progress)
+        var tangent: Vector3 = tangent_at(progress)
+        var edge: Vector3 = center_at(progress) + lateral * (track_width * 0.5 + offset)
+        var inward: Vector3 = tangent.cross(surface_normal).normalized() * side
+        vertices.append(edge + surface_normal * bottom_height)
+        vertices.append(edge + surface_normal * top_height)
+        normals.append(inward)
+        normals.append(inward)
+
+    for i in range(SEGMENTS):
+        var a: int = i * 2
+        var b: int = a + 1
+        var c: int = a + 2
+        var d: int = a + 3
+        indices.append(a)
+        indices.append(c)
+        indices.append(b)
+        indices.append(b)
+        indices.append(c)
+        indices.append(d)
+
+    return {"vertices": vertices, "normals": normals, "indices": indices}
+
+
+func _add_guardrail_posts(transforms: Array, material: Material) -> void:
+    var box: BoxMesh = BoxMesh.new()
+    box.size = Vector3(0.18, 1.12, 0.26)
+    var multimesh: MultiMesh = MultiMesh.new()
+    multimesh.transform_format = MultiMesh.TRANSFORM_3D
+    multimesh.mesh = box
+    multimesh.instance_count = transforms.size()
+    for i in range(transforms.size()):
+        multimesh.set_instance_transform(i, transforms[i])
+
+    var instance: MultiMeshInstance3D = MultiMeshInstance3D.new()
+    instance.name = "GuardrailPosts"
+    instance.multimesh = multimesh
+    instance.material_override = material
+    instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(instance)
 
 
 func _add_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array, material: Material, mesh_name: String) -> void:

@@ -5,14 +5,17 @@ enum CarStyle { RACE, RALLY }
 
 const STEERING_RESPONSE: float = 6.0
 const STEERING_CENTER_RESPONSE: float = 8.0
+const STEERING_ASSIST_START: float = 24.0
+const STEERING_ASSIST_RANGE: float = 24.0
 const DRIFT_TURN_MULTIPLIER: float = 1.45
 const DRIFT_MIN_SPEED: float = 4.0
 const GRAVITY: float = 18.0
 
 var track: RaceTrack
 var car_style: int = CarStyle.RACE
+var avatar_type: int = PlayerAvatar.Type.MALE
 var speed: float = 0.0
-var max_speed: float = 24.0
+var max_speed: float = 48.0
 var max_reverse_speed: float = 8.0
 var offroad_max_speed: float = 8.0
 var acceleration: float = 13.5
@@ -31,6 +34,7 @@ var rolling_resistance: float = 0.0
 var _steering: float = 0.0
 var _is_drifting: bool = false
 var _visuals: Node3D
+var _driver: Node3D
 var _collision: CollisionShape3D
 var _collision_shape: CapsuleShape3D
 
@@ -52,6 +56,7 @@ func set_car_style(style: int) -> void:
     if _visuals != null:
         remove_child(_visuals)
         _visuals.queue_free()
+        _driver = null
     _visuals = Node3D.new()
     _visuals.name = "CarVisuals"
     add_child(_visuals)
@@ -60,13 +65,23 @@ func set_car_style(style: int) -> void:
         _build_rally_car()
     else:
         _build_race_car()
+    _build_driver()
     _update_collision_shape()
     reset_physics_interpolation()
 
 
+func set_avatar(type: int) -> void:
+    if type == avatar_type and is_instance_valid(_driver):
+        return
+    avatar_type = type
+    if _visuals != null:
+        _build_driver()
+        reset_physics_interpolation()
+
+
 func _configure_handling() -> void:
     if car_style == CarStyle.RALLY:
-        max_speed = 20.0
+        max_speed = 40.0
         max_reverse_speed = 8.0
         offroad_max_speed = 14.0
         acceleration = 11.5
@@ -82,7 +97,7 @@ func _configure_handling() -> void:
         handbrake_drag = 2.0
         rolling_resistance = 1.2
     else:
-        max_speed = 24.0
+        max_speed = 48.0
         max_reverse_speed = 8.0
         offroad_max_speed = 8.0
         acceleration = 13.5
@@ -117,7 +132,14 @@ func _physics_process(delta: float) -> void:
     var throttle: float = Input.get_axis(&"brake", &"accelerate")
     var forward: Vector3 = -global_transform.basis.z
     var motion_velocity: Vector3 = velocity
-    speed = motion_velocity.dot(forward)
+    var slope_corrected: bool = on_track and is_on_floor()
+    if slope_corrected:
+        var flat_forward: Vector3 = Vector3(forward.x, 0.0, forward.z).normalized()
+        var horizontal_velocity: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+        var horizontal_length: float = Vector2(forward.x, forward.z).length()
+        speed = horizontal_velocity.dot(flat_forward) / maxf(horizontal_length, 0.05)
+    else:
+        speed = motion_velocity.dot(forward)
 
     var steering_target: float = Input.get_axis(&"steer_left", &"steer_right")
     var steering_response: float = STEERING_RESPONSE if absf(steering_target) > 0.01 else STEERING_CENTER_RESPONSE
@@ -128,20 +150,28 @@ func _physics_process(delta: float) -> void:
     if absf(_steering) < 0.001:
         _steering = 0.0
 
+    var slope_acceleration: float = -forward.y * GRAVITY if slope_corrected else 0.0
     if handbrake:
         speed = move_toward(speed, 0.0, handbrake_drag * delta)
     elif throttle > 0.0:
         if speed < 0.0:
             speed = move_toward(speed, 0.0, braking * delta)
-        else:
+        if speed >= 0.0:
             speed = move_toward(speed, max_speed, acceleration * delta)
     elif throttle < 0.0:
         if speed > 0.0:
             speed = move_toward(speed, 0.0, braking * delta)
-        else:
+        if speed <= 0.0:
             speed = move_toward(speed, -max_reverse_speed, reverse_acceleration * delta)
     else:
-        speed = move_toward(speed, 0.0, friction * delta)
+        var coasting_friction: float = friction
+        if slope_acceleration > 0.0:
+            # Gravity should be able to overcome engine braking on downhill sections.
+            coasting_friction = maxf(0.0, friction - slope_acceleration * 2.0)
+        speed = move_toward(speed, 0.0, coasting_friction * delta)
+
+    if slope_corrected and not handbrake:
+        speed += slope_acceleration * delta
 
     var loose_surface: bool = on_track and track != null and track.loose_surface
     if on_track:
@@ -159,12 +189,21 @@ func _physics_process(delta: float) -> void:
             steering_strength *= lerpf(1.0, 0.9, speed_ratio) * DRIFT_TURN_MULTIPLIER
         else:
             steering_strength *= lerpf(1.0, 0.75, speed_ratio)
+            var assist_ratio: float = clampf((absf(speed) - STEERING_ASSIST_START) / STEERING_ASSIST_RANGE, 0.0, 1.0)
+            steering_strength *= 1.0 + assist_ratio
         var steering_angle: float = -_steering * turn_rate * steering_strength * signf(speed) * delta
         global_transform.basis = Basis(surface_normal, steering_angle) * global_transform.basis
 
     forward = -global_transform.basis.z
-    var longitudinal_speed: float = motion_velocity.dot(forward)
-    var lateral_velocity: Vector3 = motion_velocity - forward * longitudinal_speed
+    var lateral_velocity: Vector3
+    if slope_corrected:
+        var flat_forward: Vector3 = Vector3(forward.x, 0.0, forward.z).normalized()
+        var horizontal_velocity: Vector3 = Vector3(motion_velocity.x, 0.0, motion_velocity.z)
+        var horizontal_longitudinal: float = horizontal_velocity.dot(flat_forward)
+        lateral_velocity = horizontal_velocity - flat_forward * horizontal_longitudinal
+    else:
+        var longitudinal_speed: float = motion_velocity.dot(forward)
+        lateral_velocity = motion_velocity - forward * longitudinal_speed
     var grip: float = loose_grip if loose_surface else normal_grip
     if handbrake:
         grip = drift_grip
@@ -256,10 +295,82 @@ func _update_collision_shape() -> void:
     _collision.position = Vector3(0.0, _collision_shape.radius, 0.0)
 
 
+func _build_driver() -> void:
+    if is_instance_valid(_driver):
+        if _driver.get_parent() != null:
+            _driver.get_parent().remove_child(_driver)
+        _driver.queue_free()
+
+    _driver = Node3D.new()
+    _driver.name = "DriverAvatar"
+    _driver.set_meta("avatar_type", avatar_type)
+    _driver.set_meta("adult_age", PlayerAvatar.ADULT_AGE)
+    _visuals.add_child(_driver)
+    _driver.position = Vector3(0.0, 1.0, -0.05) if car_style == CarStyle.RALLY else Vector3(0.0, 0.72, 0.05)
+
+    var female: bool = avatar_type == PlayerAvatar.Type.FEMALE
+    var skin: StandardMaterial3D = _make_material(PlayerAvatar.get_skin_color(avatar_type), 0.0, 0.8)
+    var hair: StandardMaterial3D = _make_material(PlayerAvatar.get_hair_color(avatar_type), 0.05, 0.75)
+    var suit_color: Color = PlayerAvatar.get_suit_color(avatar_type)
+    var suit: StandardMaterial3D = _make_material(suit_color, 0.1, 0.65)
+    var dark_suit: StandardMaterial3D = _make_material(suit_color.darkened(0.25), 0.1, 0.75)
+    var accent: StandardMaterial3D = _make_material(PlayerAvatar.get_accent_color(avatar_type), 0.1, 0.55)
+    var eye: StandardMaterial3D = _make_material(PlayerAvatar.get_eye_color(avatar_type), 0.0, 0.45)
+    var white: StandardMaterial3D = _make_material(Color.WHITE, 0.0, 0.5)
+    var ink: StandardMaterial3D = _make_material(Color("27233a"), 0.0, 0.8)
+    var mouth: StandardMaterial3D = _make_material(Color("a85f6d"), 0.0, 0.7)
+
+    # Seated adult driver with a fitted, non-explicit racing outfit.
+    _add_box(Vector3(0.34, 0.36, 0.24), Vector3(0.0, 0.18, 0.0), suit, _driver)
+    _add_box(Vector3(0.32, 0.16, 0.24), Vector3(0.0, -0.05, 0.03), dark_suit, _driver)
+    _add_box(Vector3(0.055, 0.34, 0.025), Vector3(0.0, 0.18, -0.13), accent, _driver)
+    _add_box(Vector3(0.11, 0.12, 0.11), Vector3(0.0, 0.41, 0.0), skin, _driver)
+    _add_sphere(0.17, Vector3(0.0, 0.58, -0.03), skin, Vector3(0.9, 1.05, 0.9), _driver)
+    for side in [-1.0, 1.0]:
+        _add_sphere(0.035, Vector3(side * 0.15, 0.58, -0.03), skin, Vector3.ONE, _driver)
+
+    _add_sphere(0.175, Vector3(0.0, 0.69, -0.015), hair, Vector3(0.98, 0.55, 0.98), _driver)
+    for x in [-0.09, 0.0, 0.09]:
+        var fringe: MeshInstance3D = _add_box(Vector3(0.09, 0.08, 0.045), Vector3(x, 0.67, -0.16), hair, _driver)
+        fringe.rotation.z = x * 1.8
+
+    if female:
+        _add_box(Vector3(0.30, 0.42, 0.10), Vector3(0.0, 0.43, 0.12), hair, _driver)
+        for side in [-1.0, 1.0]:
+            _add_box(Vector3(0.065, 0.34, 0.10), Vector3(side * 0.15, 0.43, 0.01), hair, _driver)
+        _add_sphere(0.11, Vector3(0.0, 0.46, 0.18), hair, Vector3(0.8, 1.5, 0.8), _driver)
+    else:
+        _add_box(Vector3(0.28, 0.20, 0.08), Vector3(0.0, 0.60, 0.10), hair, _driver)
+
+    for side in [-1.0, 1.0]:
+        _add_box(Vector3(0.055, 0.07, 0.018), Vector3(side * 0.062, 0.59, -0.187), white, _driver)
+        _add_box(Vector3(0.026, 0.046, 0.02), Vector3(side * 0.062, 0.59, -0.201), eye, _driver)
+        _add_box(Vector3(0.012, 0.022, 0.014), Vector3(side * 0.062, 0.59, -0.214), ink, _driver)
+        _add_box(Vector3(0.012, 0.014, 0.012), Vector3(side * 0.062 - 0.008, 0.612, -0.222), white, _driver)
+        _add_box(Vector3(0.06, 0.014, 0.015), Vector3(side * 0.062, 0.655, -0.18), hair, _driver)
+    _add_box(Vector3(0.045, 0.012, 0.015), Vector3(0.0, 0.50, -0.187), mouth, _driver)
+
+    for side in [-1.0, 1.0]:
+        if female:
+            _add_sphere(0.075, Vector3(side * 0.20, 0.31, 0.0), skin, Vector3.ONE, _driver)
+            _add_box(Vector3(0.06, 0.18, 0.18), Vector3(side * 0.15, 0.29, -0.02), suit, _driver)
+            var arm: MeshInstance3D = _add_box(Vector3(0.085, 0.30, 0.10), Vector3(side * 0.23, 0.13, -0.01), skin, _driver)
+            arm.rotation.z = side * 0.12
+        else:
+            var sleeve: MeshInstance3D = _add_box(Vector3(0.13, 0.18, 0.17), Vector3(side * 0.21, 0.25, 0.0), suit, _driver)
+            sleeve.rotation.z = side * 0.12
+            var arm: MeshInstance3D = _add_box(Vector3(0.085, 0.22, 0.10), Vector3(side * 0.24, 0.06, -0.02), skin, _driver)
+            arm.rotation.z = side * 0.12
+
+    for part in _driver.get_children():
+        if part is GeometryInstance3D:
+            part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _build_race_car() -> void:
     var body: StandardMaterial3D = _make_material(Color("d94b3d"), 0.35, 0.3)
     var dark: StandardMaterial3D = _make_material(Color("17191d"), 0.1, 0.8)
-    var glass: StandardMaterial3D = _make_material(Color("203b52"), 0.5, 0.15)
+    var glass: StandardMaterial3D = _make_glass_material()
     var silver: StandardMaterial3D = _make_material(Color("d9e1e8"), 0.8, 0.25)
     var white: StandardMaterial3D = _make_material(Color("f4f4f4"), 0.1, 0.5)
 
@@ -300,12 +411,16 @@ func _build_rally_car() -> void:
     var body: StandardMaterial3D = _make_material(Color("2f6fb3"), 0.25, 0.4)
     var accent: StandardMaterial3D = _make_material(Color("f2c14e"), 0.15, 0.45)
     var dark: StandardMaterial3D = _make_material(Color("17191d"), 0.1, 0.85)
-    var glass: StandardMaterial3D = _make_material(Color("203b52"), 0.45, 0.2)
+    var glass: StandardMaterial3D = _make_glass_material()
     var silver: StandardMaterial3D = _make_material(Color("d9e1e8"), 0.75, 0.3)
 
     _add_box(Vector3(1.9, 0.25, 3.9), Vector3(0.0, 0.5, 0.0), dark)
     _add_box(Vector3(1.9, 0.65, 3.8), Vector3(0.0, 0.82, 0.0), body)
-    _add_box(Vector3(1.65, 0.75, 1.9), Vector3(0.0, 1.35, 0.25), body)
+    _add_box(Vector3(1.65, 0.18, 1.9), Vector3(0.0, 1.05, 0.25), body)
+    for side in [-1.0, 1.0]:
+        for z in [-0.62, 1.12]:
+            _add_box(Vector3(0.1, 0.68, 0.1), Vector3(side * 0.76, 1.43, z), body)
+    _add_box(Vector3(1.45, 0.5, 0.06), Vector3(0.0, 1.45, 1.17), glass)
     _add_box(Vector3(1.8, 0.25, 1.2), Vector3(0.0, 1.12, -1.35), body)
     _add_box(Vector3(1.75, 0.16, 2.0), Vector3(0.0, 1.82, 0.25), accent)
 
@@ -346,6 +461,14 @@ func _make_material(color: Color, metallic: float, roughness: float) -> Standard
     return material
 
 
+func _make_glass_material() -> StandardMaterial3D:
+    var color: Color = Color("203b52")
+    color.a = 0.38
+    var material: StandardMaterial3D = _make_material(color, 0.35, 0.15)
+    material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    return material
+
+
 func _emissive_material(color: Color, energy: float) -> StandardMaterial3D:
     var material: StandardMaterial3D = _make_material(color, 0.0, 0.3)
     material.emission_enabled = true
@@ -354,14 +477,31 @@ func _emissive_material(color: Color, energy: float) -> StandardMaterial3D:
     return material
 
 
-func _add_box(size: Vector3, pos: Vector3, material: Material) -> MeshInstance3D:
+func _add_box(size: Vector3, pos: Vector3, material: Material, parent: Node3D = null) -> MeshInstance3D:
     var box: BoxMesh = BoxMesh.new()
     box.size = size
     var instance: MeshInstance3D = MeshInstance3D.new()
     instance.mesh = box
     instance.material_override = material
     instance.position = pos
-    _visuals.add_child(instance)
+    var target_parent: Node3D = _visuals if parent == null else parent
+    target_parent.add_child(instance)
+    return instance
+
+
+func _add_sphere(radius: float, pos: Vector3, material: Material, scale: Vector3 = Vector3.ONE, parent: Node3D = null) -> MeshInstance3D:
+    var sphere: SphereMesh = SphereMesh.new()
+    sphere.radius = radius
+    sphere.height = radius * 2.0
+    sphere.radial_segments = 16
+    sphere.rings = 8
+    var instance: MeshInstance3D = MeshInstance3D.new()
+    instance.mesh = sphere
+    instance.material_override = material
+    instance.position = pos
+    instance.scale = scale
+    var target_parent: Node3D = _visuals if parent == null else parent
+    target_parent.add_child(instance)
     return instance
 
 

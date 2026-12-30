@@ -5,6 +5,7 @@ var car: RacerCar
 var camera: Camera3D
 var menu: TrackMenu
 var best_times: BestTimes
+var control_bindings: ControlBindings
 var environment: Environment
 var sunlight: DirectionalLight3D
 var grass_material: StandardMaterial3D
@@ -17,6 +18,7 @@ var time_label: Label
 var last_lap_label: Label
 var best_lap_label: Label
 var drift_label: Label
+var controls_label: Label
 var lap: int = 1
 var race_active: bool = false
 var current_track_type: int = RaceTrack.TrackType.ALPINE
@@ -31,6 +33,8 @@ var _skip_camera_update: bool = false
 
 func _ready() -> void:
     get_viewport().msaa_3d = Viewport.MSAA_4X
+    control_bindings = ControlBindings.new()
+    control_bindings.load_from_disk()
     _setup_input()
     best_times = BestTimes.new()
     _build_environment()
@@ -48,7 +52,10 @@ func _ready() -> void:
 
     menu = TrackMenu.new()
     menu.best_times = best_times
+    menu.control_bindings = control_bindings
     menu.track_selected.connect(start_race)
+    menu.avatar_selected.connect(_on_avatar_selected)
+    menu.controls_changed.connect(_on_controls_changed)
     add_child(menu)
 
     restart_race()
@@ -77,6 +84,15 @@ func _unhandled_input(event: InputEvent) -> void:
     elif event.is_action_pressed(&"reset"):
         restart_race()
         get_viewport().set_input_as_handled()
+
+
+func _on_controls_changed() -> void:
+    _setup_input()
+    _update_controls_hint()
+
+
+func _on_avatar_selected(avatar_type: int) -> void:
+    car.set_avatar(avatar_type)
 
 
 func start_race(track_type: int) -> void:
@@ -299,8 +315,8 @@ func _build_hud() -> void:
     drift_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     drift_label.visible = false
 
-    var controls_label: Label = Label.new()
-    controls_label.text = "WASD / Arrows: Drive    |    W+S: Drift    |    R: Restart    |    Esc: Tracks"
+    controls_label = Label.new()
+    controls_label.name = "ControlsHint"
     _style_label(controls_label, 18)
     hud_layer.add_child(controls_label)
     controls_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -309,6 +325,30 @@ func _build_hud() -> void:
     controls_label.offset_right = -24.0
     controls_label.offset_bottom = -18.0
     controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _update_controls_hint()
+
+
+func _update_controls_hint() -> void:
+    if controls_label == null or control_bindings == null:
+        return
+    var accelerate_primary: String = control_bindings.get_key_name(control_bindings.get_key("accelerate", 0))
+    var accelerate_alternative: String = control_bindings.get_key_name(control_bindings.get_key("accelerate", 1))
+    var brake_primary: String = control_bindings.get_key_name(control_bindings.get_key("brake", 0))
+    var brake_alternative: String = control_bindings.get_key_name(control_bindings.get_key("brake", 2))
+    var left_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_left", 0))
+    var right_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_right", 0))
+    var reset_key: String = control_bindings.get_key_name(control_bindings.get_key("reset", 0))
+    controls_label.text = "%s/%s: Accelerate    |    %s/%s: Brake    |    %s/%s: Steer    |    %s+%s: Drift    |    %s: Restart    |    Esc: Tracks" % [
+        accelerate_primary,
+        accelerate_alternative,
+        brake_primary,
+        brake_alternative,
+        left_key,
+        right_key,
+        accelerate_primary,
+        brake_primary,
+        reset_key,
+    ]
 
 
 func _set_right_label_layout(label: Label, top: float, bottom: float) -> void:
@@ -371,19 +411,15 @@ func _optional_time(seconds: float) -> String:
 
 
 func _setup_input() -> void:
-    _bind_keys(&"accelerate", [KEY_W, KEY_UP])
-    _bind_keys(&"brake", [KEY_S, KEY_DOWN])
-    _bind_keys(&"steer_left", [KEY_A, KEY_LEFT])
-    _bind_keys(&"steer_right", [KEY_D, KEY_RIGHT])
-    _bind_keys(&"reset", [KEY_R])
-    _bind_keys(&"menu", [KEY_ESCAPE])
+    for action in ControlBindings.ACTIONS:
+        _bind_keys(StringName(action), control_bindings.get_keys(action))
 
 
 func _bind_keys(action: StringName, keys: Array) -> void:
     if InputMap.has_action(action):
-        return
-
-    InputMap.add_action(action)
+        InputMap.action_erase_events(action)
+    else:
+        InputMap.add_action(action)
     for key in keys:
         var event: InputEventKey = InputEventKey.new()
         event.physical_keycode = key
