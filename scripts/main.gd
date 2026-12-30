@@ -5,6 +5,10 @@ var car: RacerCar
 var camera: Camera3D
 var menu: TrackMenu
 var best_times: BestTimes
+var environment: Environment
+var sunlight: DirectionalLight3D
+var grass_material: StandardMaterial3D
+var scenery: ComicScenery
 var hud_layer: CanvasLayer
 var lap_label: Label
 var speed_label: Label
@@ -15,7 +19,7 @@ var best_lap_label: Label
 var drift_label: Label
 var lap: int = 1
 var race_active: bool = false
-var current_track_type: int = RaceTrack.TrackType.OVAL
+var current_track_type: int = RaceTrack.TrackType.ALPINE
 var race_time: float = 0.0
 var last_lap_time: float = 0.0
 
@@ -109,6 +113,8 @@ func _replace_track(track_type: int) -> void:
     track.track_type = track_type
     add_child(track)
     car.track = track
+    car.set_car_style(RacerCar.CarStyle.RALLY if RaceTrack.is_offroad(track_type) else RacerCar.CarStyle.RACE)
+    _apply_track_style(track_type)
 
 
 func restart_race() -> void:
@@ -153,7 +159,7 @@ func _has_all_checkpoints() -> bool:
 
 
 func _build_environment() -> void:
-    var environment: Environment = Environment.new()
+    environment = Environment.new()
     environment.background_mode = Environment.BG_COLOR
     environment.background_color = Color("8bd3ff")
     environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -164,14 +170,14 @@ func _build_environment() -> void:
     world_environment.environment = environment
     add_child(world_environment)
 
-    var sunlight: DirectionalLight3D = DirectionalLight3D.new()
+    sunlight = DirectionalLight3D.new()
     sunlight.rotation_degrees = Vector3(-55.0, -35.0, 0.0)
     sunlight.light_color = Color("ffffff")
     sunlight.light_energy = 0.85
     sunlight.shadow_enabled = true
     add_child(sunlight)
 
-    var grass_material: StandardMaterial3D = StandardMaterial3D.new()
+    grass_material = StandardMaterial3D.new()
     grass_material.albedo_color = Color("3f7f3f")
     grass_material.roughness = 1.0
     grass_material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
@@ -179,23 +185,54 @@ func _build_environment() -> void:
 
     var ground: MeshInstance3D = MeshInstance3D.new()
     var plane: PlaneMesh = PlaneMesh.new()
-    plane.size = Vector2(2000.0, 2000.0)
+    plane.size = Vector2(4000.0, 4000.0)
     ground.mesh = plane
     ground.material_override = grass_material
+    ground.position.y = RaceTrack.GROUND_Y
     ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(ground)
 
     var ground_body: StaticBody3D = StaticBody3D.new()
     var ground_collision: CollisionShape3D = CollisionShape3D.new()
     var ground_shape: BoxShape3D = BoxShape3D.new()
-    ground_shape.size = Vector3(2000.0, 0.2, 2000.0)
+    ground_shape.size = Vector3(4000.0, 0.2, 4000.0)
     ground_collision.shape = ground_shape
-    ground_collision.position.y = -0.1
+    ground_collision.position.y = RaceTrack.GROUND_Y - 0.1
     ground_body.add_child(ground_collision)
     add_child(ground_body)
 
-    var scenery: ComicScenery = ComicScenery.new()
+    scenery = ComicScenery.new()
+    scenery.track_type = current_track_type
     add_child(scenery)
+    _apply_track_style(current_track_type)
+
+
+func _apply_track_style(track_type: int) -> void:
+    var sky_color: Color = Color("8bd3ff")
+    var ground_color: Color = Color("3f7f3f")
+    var ambient_color: Color = Color("ffffff")
+    var sun_color: Color = Color("ffffff")
+    var sun_energy: float = 0.85
+    match track_type:
+        RaceTrack.TrackType.CANYON:
+            sky_color = Color("f2b88a")
+            ground_color = Color("a86f45")
+            ambient_color = Color("ffe3c2")
+            sun_color = Color("fff1d6")
+            sun_energy = 0.9
+        RaceTrack.TrackType.RALLY:
+            sky_color = Color("9fc8d8")
+            ground_color = Color("405f3a")
+            ambient_color = Color("dde8dd")
+            sun_color = Color("fff4e0")
+            sun_energy = 0.8
+
+    environment.background_color = sky_color
+    environment.ambient_light_color = ambient_color
+    grass_material.albedo_color = ground_color
+    sunlight.light_color = sun_color
+    sunlight.light_energy = sun_energy
+    scenery.set_track_type(track_type)
 
 
 func _build_camera() -> void:
@@ -203,7 +240,7 @@ func _build_camera() -> void:
     camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
     camera.fov = 68.0
     camera.near = 0.1
-    camera.far = 500.0
+    camera.far = 1200.0
     add_child(camera)
     camera.current = true
 

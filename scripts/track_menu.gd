@@ -34,11 +34,11 @@ func _input(event: InputEvent) -> void:
     var selected_type: int = -1
     match event.physical_keycode:
         KEY_1:
-            selected_type = RaceTrack.TrackType.OVAL
+            selected_type = RaceTrack.TrackType.ALPINE
         KEY_2:
-            selected_type = RaceTrack.TrackType.TRI_OVAL
+            selected_type = RaceTrack.TrackType.CANYON
         KEY_3:
-            selected_type = RaceTrack.TrackType.S_CIRCUIT
+            selected_type = RaceTrack.TrackType.RALLY
 
     if selected_type >= 0:
         _select_track(selected_type)
@@ -119,7 +119,7 @@ func _build_menu() -> void:
         button.pressed.connect(_select_track.bind(track_type))
         card.add_child(button)
 
-        if track_type == RaceTrack.TrackType.OVAL:
+        if track_type == RaceTrack.TrackType.ALPINE:
             _first_button = button
 
         _add_label(card, RaceTrack.get_track_description(track_type), 15, Color("b9cbd8"))

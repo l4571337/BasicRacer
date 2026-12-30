@@ -51,7 +51,7 @@ func load_times() -> void:
         return
 
     for track_type in range(RaceTrack.TRACK_COUNT):
-        var saved_value: Variant = config.get_value("times", str(track_type), [])
+        var saved_value: Variant = config.get_value("times_v2", str(track_type), [])
         if not saved_value is Array:
             continue
 
@@ -73,7 +73,7 @@ func load_times() -> void:
 func save_times() -> void:
     var config: ConfigFile = ConfigFile.new()
     for track_type in range(RaceTrack.TRACK_COUNT):
-        config.set_value("times", str(track_type), get_times(track_type))
+        config.set_value("times_v2", str(track_type), get_times(track_type))
 
     var error: Error = config.save(storage_path)
     if error != OK:

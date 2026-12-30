@@ -1,52 +1,68 @@
 class_name RaceTrack
 extends Node3D
 
-enum TrackType { OVAL, TRI_OVAL, S_CIRCUIT }
+enum TrackType { ALPINE, CANYON, RALLY }
 
 const TRACK_COUNT: int = 3
-const TRACK_WIDTH: float = 10.0
-const SEGMENTS: int = 256
+const SEGMENTS: int = 512
 const START_PROGRESS: float = 0.025
+const GROUND_Y: float = -1.0
 
-var track_type: int = TrackType.OVAL
+var track_type: int = TrackType.ALPINE
+var track_width: float = 11.0
+var loose_surface: bool = false
 var _centers: PackedVector3Array = PackedVector3Array()
 
 
 static func get_track_name(type: int) -> String:
     match type:
-        TrackType.TRI_OVAL:
-            return "Tri-Oval"
-        TrackType.S_CIRCUIT:
-            return "S-Circuit"
+        TrackType.CANYON:
+            return "Canyon Sprint"
+        TrackType.RALLY:
+            return "Rally Valley"
         _:
-            return "Oval"
+            return "Alpine Ring"
 
 
 static func get_track_description(type: int) -> String:
     match type:
-        TrackType.TRI_OVAL:
-            return "Medium - three flowing corners"
-        TrackType.S_CIRCUIT:
-            return "Hard - linked S-bends"
+        TrackType.CANYON:
+            return "Race - desert elevation"
+        TrackType.RALLY:
+            return "Offroad - dirt and jumps"
         _:
-            return "Easy - wide sweeping turns"
+            return "Race - alpine elevation"
+
+
+static func is_offroad(type: int) -> bool:
+    return type == TrackType.RALLY
 
 
 func _ready() -> void:
+    _configure_surface()
     _build_center_points()
     _build_track_meshes()
+    _build_embankments()
 
 
 func center_at(progress: float) -> Vector3:
     var angle: float = progress * TAU
     match track_type:
-        TrackType.TRI_OVAL:
-            var radius: float = 1.0 + 0.14 * cos(3.0 * angle)
-            return Vector3(26.0 * radius * cos(angle), 0.0, 19.0 * radius * sin(angle))
-        TrackType.S_CIRCUIT:
-            return Vector3(30.0 * cos(angle) + 2.5 * sin(2.0 * angle), 0.0, 18.0 * sin(angle) + 3.5 * sin(3.0 * angle))
+        TrackType.CANYON:
+            var canyon_x: float = 165.0 * cos(angle) + 20.0 * cos(3.0 * angle)
+            var canyon_z: float = 120.0 * sin(angle) + 20.0 * sin(2.0 * angle)
+            var canyon_y: float = 3.0 + 12.0 * (1.0 - cos(angle)) + 6.0 * (1.0 - cos(3.0 * angle))
+            return Vector3(canyon_x, canyon_y, canyon_z)
+        TrackType.RALLY:
+            var rally_x: float = 140.0 * cos(angle) + 20.0 * cos(2.0 * angle)
+            var rally_z: float = 115.0 * sin(angle) + 15.0 * sin(3.0 * angle)
+            var rally_y: float = 1.0 + 4.0 * (1.0 - cos(2.0 * angle)) + 2.0 * (1.0 - cos(5.0 * angle)) + 0.6 * (1.0 - cos(11.0 * angle))
+            return Vector3(rally_x, rally_y, rally_z)
         _:
-            return Vector3(28.0 * cos(angle), 0.0, 18.0 * sin(angle))
+            var alpine_x: float = 155.0 * cos(angle) + 20.0 * sin(2.0 * angle)
+            var alpine_z: float = 110.0 * sin(angle) + 15.0 * sin(3.0 * angle)
+            var alpine_y: float = 2.0 + 10.0 * (1.0 - cos(2.0 * angle)) + 5.0 * (1.0 - cos(3.0 * angle))
+            return Vector3(alpine_x, alpine_y, alpine_z)
 
 
 func tangent_at(progress: float) -> Vector3:
@@ -56,14 +72,27 @@ func tangent_at(progress: float) -> Vector3:
 
 func normal_at(progress: float) -> Vector3:
     var tangent: Vector3 = tangent_at(progress)
-    return Vector3(tangent.z, 0.0, -tangent.x).normalized()
+    var flat_tangent: Vector3 = Vector3(tangent.x, 0.0, tangent.z).normalized()
+    return Vector3(flat_tangent.z, 0.0, -flat_tangent.x).normalized()
+
+
+func surface_normal_at(progress: float) -> Vector3:
+    return tangent_at(progress).cross(normal_at(progress)).normalized()
 
 
 func get_start_transform() -> Transform3D:
-    var tangent: Vector3 = tangent_at(START_PROGRESS)
-    var yaw: float = atan2(-tangent.x, -tangent.z)
-    var start_position: Vector3 = center_at(START_PROGRESS) + Vector3.UP * 0.05
-    return Transform3D(Basis(Vector3.UP, yaw), start_position)
+    return get_transform_at(START_PROGRESS)
+
+
+func get_transform_at(progress: float) -> Transform3D:
+    var tangent: Vector3 = tangent_at(progress)
+    var surface_normal: Vector3 = surface_normal_at(progress)
+    var backward: Vector3 = -tangent
+    var right: Vector3 = surface_normal.cross(backward).normalized()
+    var up: Vector3 = backward.cross(right).normalized()
+    var basis: Basis = Basis(right, up, backward)
+    var start_position: Vector3 = center_at(progress) + surface_normal * 0.08
+    return Transform3D(basis, start_position)
 
 
 func get_track_info(world_position: Vector3) -> Dictionary:
@@ -73,27 +102,59 @@ func get_track_info(world_position: Vector3) -> Dictionary:
     var point: Vector3 = Vector3(world_position.x, 0.0, world_position.z)
     var best_distance: float = INF
     var best_progress: float = 0.0
+    var best_center: Vector3 = Vector3.ZERO
 
     for i in range(SEGMENTS):
         var a: Vector3 = _centers[i]
         var b: Vector3 = _centers[(i + 1) % SEGMENTS]
-        var segment: Vector3 = b - a
-        var projection: float = clampf((point - a).dot(segment) / segment.length_squared(), 0.0, 1.0)
-        var closest: Vector3 = a + segment * projection
-        var distance_squared: float = point.distance_squared_to(closest)
+        var a_flat: Vector3 = Vector3(a.x, 0.0, a.z)
+        var b_flat: Vector3 = Vector3(b.x, 0.0, b.z)
+        var segment: Vector3 = b_flat - a_flat
+        var length_squared: float = segment.length_squared()
+        if length_squared < 0.000001:
+            continue
+        var projection: float = clampf((point - a_flat).dot(segment) / length_squared, 0.0, 1.0)
+        var closest_flat: Vector3 = a_flat + segment * projection
+        var distance_squared: float = point.distance_squared_to(closest_flat)
 
         if distance_squared < best_distance:
             best_distance = distance_squared
             best_progress = (float(i) + projection) / float(SEGMENTS)
+            best_center = a.lerp(b, projection)
 
     return {
         "progress": best_progress,
         "distance": sqrt(best_distance),
+        "center": best_center,
+        "normal": surface_normal_at(best_progress),
+        "tangent": tangent_at(best_progress),
     }
 
 
 func is_on_track(world_position: Vector3) -> bool:
-    return float(get_track_info(world_position).distance) <= TRACK_WIDTH * 0.5
+    return float(get_track_info(world_position).distance) <= track_width * 0.5
+
+
+func get_length() -> float:
+    if _centers.is_empty():
+        _build_center_points()
+    var length: float = 0.0
+    for i in range(SEGMENTS):
+        length += _centers[i].distance_to(_centers[(i + 1) % SEGMENTS])
+    return length
+
+
+func _configure_surface() -> void:
+    match track_type:
+        TrackType.CANYON:
+            track_width = 10.0
+            loose_surface = false
+        TrackType.RALLY:
+            track_width = 14.0
+            loose_surface = true
+        _:
+            track_width = 11.0
+            loose_surface = false
 
 
 func _build_center_points() -> void:
@@ -103,40 +164,51 @@ func _build_center_points() -> void:
 
 
 func _build_track_meshes() -> void:
-    var asphalt: StandardMaterial3D = _make_material(Color("30343b"), 0.95)
-    _add_ring(0.0, TRACK_WIDTH, 0.015, asphalt)
+    var road_color: Color = Color("30343b")
+    var line_color: Color = Color("f4f4f4")
+    match track_type:
+        TrackType.CANYON:
+            road_color = Color("4a3b45")
+            line_color = Color("ffe0a3")
+        TrackType.RALLY:
+            road_color = Color("79563a")
+            line_color = Color("d8c49a")
 
-    var line_material: StandardMaterial3D = _make_material(Color("e8e8e8"), 0.9)
-    _add_ring(-TRACK_WIDTH * 0.5 + 0.25, 0.18, 0.03, line_material)
-    _add_ring(TRACK_WIDTH * 0.5 - 0.25, 0.18, 0.03, line_material)
-    _build_start_line()
+    var road_material: StandardMaterial3D = _make_material(road_color, 0.98)
+    _add_ring(0.0, track_width, 0.02, road_material, true)
+
+    var line_material: StandardMaterial3D = _make_material(line_color, 0.9)
+    _add_ring(-track_width * 0.5 + 0.3, 0.22, 0.04, line_material)
+    _add_ring(track_width * 0.5 - 0.3, 0.22, 0.04, line_material)
+    _build_start_line(line_color)
 
 
 func _make_material(color: Color, roughness: float) -> StandardMaterial3D:
     var material: StandardMaterial3D = StandardMaterial3D.new()
     material.albedo_color = color
     material.roughness = roughness
+    material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+    material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
     material.cull_mode = BaseMaterial3D.CULL_DISABLED
     return material
 
 
-func _add_ring(offset: float, width: float, height: float, material: Material) -> void:
+func _add_ring(offset: float, width: float, height: float, material: Material, solid: bool = false) -> void:
     var vertices: PackedVector3Array = PackedVector3Array()
     var normals: PackedVector3Array = PackedVector3Array()
     var indices: PackedInt32Array = PackedInt32Array()
 
     for i in range(SEGMENTS + 1):
         var progress: float = float(i) / float(SEGMENTS)
-        var normal: Vector3 = normal_at(progress)
-        var center: Vector3 = center_at(progress) + normal * offset
-        var left: Vector3 = center - normal * width * 0.5
-        var right: Vector3 = center + normal * width * 0.5
-        left.y = height
-        right.y = height
+        var lateral: Vector3 = normal_at(progress)
+        var surface_normal: Vector3 = surface_normal_at(progress)
+        var center: Vector3 = center_at(progress) + lateral * offset
+        var left: Vector3 = center - lateral * width * 0.5 + surface_normal * height
+        var right: Vector3 = center + lateral * width * 0.5 + surface_normal * height
         vertices.append(left)
         vertices.append(right)
-        normals.append(Vector3.UP)
-        normals.append(Vector3.UP)
+        normals.append(surface_normal)
+        normals.append(surface_normal)
 
     for i in range(SEGMENTS):
         var a: int = i * 2
@@ -150,6 +222,49 @@ func _add_ring(offset: float, width: float, height: float, material: Material) -
         indices.append(c)
         indices.append(d)
 
+    _add_mesh(vertices, normals, indices, material, "TrackSurface")
+    if solid:
+        _add_collision(vertices, indices, "RoadCollision")
+
+
+func _build_embankments() -> void:
+    var earth_color: Color = Color("426b3d")
+    match track_type:
+        TrackType.CANYON:
+            earth_color = Color("9b6545")
+        TrackType.RALLY:
+            earth_color = Color("5d4932")
+    var material: StandardMaterial3D = _make_material(earth_color, 1.0)
+
+    for side in [-1.0, 1.0]:
+        var vertices: PackedVector3Array = PackedVector3Array()
+        var normals: PackedVector3Array = PackedVector3Array()
+        var indices: PackedInt32Array = PackedInt32Array()
+        for i in range(SEGMENTS + 1):
+            var progress: float = float(i) / float(SEGMENTS)
+            var lateral: Vector3 = normal_at(progress) * side
+            var top: Vector3 = center_at(progress) + lateral * track_width * 0.5
+            var bottom: Vector3 = Vector3(top.x, GROUND_Y, top.z)
+            vertices.append(top)
+            vertices.append(bottom)
+            normals.append(lateral)
+            normals.append(lateral)
+
+        for i in range(SEGMENTS):
+            var a: int = i * 2
+            var b: int = a + 1
+            var c: int = a + 2
+            var d: int = a + 3
+            indices.append(a)
+            indices.append(c)
+            indices.append(b)
+            indices.append(b)
+            indices.append(c)
+            indices.append(d)
+        _add_mesh(vertices, normals, indices, material, "TrackEmbankment")
+
+
+func _add_mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array, material: Material, mesh_name: String) -> void:
     var arrays: Array = []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -161,34 +276,53 @@ func _add_ring(offset: float, width: float, height: float, material: Material) -
     mesh.surface_set_material(0, material)
 
     var instance: MeshInstance3D = MeshInstance3D.new()
+    instance.name = mesh_name
     instance.mesh = mesh
     instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(instance)
 
 
-func _build_start_line() -> void:
+func _add_collision(vertices: PackedVector3Array, indices: PackedInt32Array, collision_name: String) -> void:
+    var faces: PackedVector3Array = PackedVector3Array()
+    for index in indices:
+        faces.append(vertices[index])
+
+    var shape: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+    shape.set_faces(faces)
+    shape.backface_collision = true
+
+    var body: StaticBody3D = StaticBody3D.new()
+    body.name = collision_name
+    var collision: CollisionShape3D = CollisionShape3D.new()
+    collision.shape = shape
+    body.add_child(collision)
+    add_child(body)
+
+
+func _build_start_line(line_color: Color) -> void:
     var center: Vector3 = center_at(0.0)
-    var normal: Vector3 = normal_at(0.0)
+    var lateral: Vector3 = normal_at(0.0)
     var tangent: Vector3 = tangent_at(0.0)
-    var rotation_basis: Basis = Basis(normal, Vector3.UP, tangent)
-    var white: StandardMaterial3D = _make_material(Color("f4f4f4"), 0.9)
+    var surface_normal: Vector3 = surface_normal_at(0.0)
+    var rotation_basis: Basis = Basis(lateral, surface_normal, tangent)
+    var white: StandardMaterial3D = _make_material(line_color, 0.9)
     var black: StandardMaterial3D = _make_material(Color("20242a"), 0.9)
     var columns: int = 10
     var rows: int = 2
-    var tile_width: float = TRACK_WIDTH / float(columns)
-    var tile_length: float = 0.65
+    var tile_width: float = track_width / float(columns)
+    var tile_length: float = 1.0
 
     for row in range(rows):
         for column in range(columns):
             var tile: MeshInstance3D = MeshInstance3D.new()
             var box: BoxMesh = BoxMesh.new()
-            box.size = Vector3(tile_width, 0.025, tile_length)
+            box.size = Vector3(tile_width, 0.035, tile_length)
             tile.mesh = box
             tile.material_override = white if (row + column) % 2 == 0 else black
             tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
             var across: float = (float(column) - float(columns - 1) * 0.5) * tile_width
             var along: float = (float(row) - float(rows - 1) * 0.5) * tile_length
-            var tile_position: Vector3 = center + normal * across + tangent * along + Vector3.UP * 0.045
+            var tile_position: Vector3 = center + lateral * across + tangent * along + surface_normal * 0.06
             tile.transform = Transform3D(rotation_basis, tile_position)
             add_child(tile)
