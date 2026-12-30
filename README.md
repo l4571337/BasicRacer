@@ -1,6 +1,6 @@
 # Basic Racer
 
-A comic-style arcade racer made with Godot 4.8 and GDScript. It uses generated meshes and primitive shapes, so there are no external asset dependencies.
+A comic-style arcade racer made with Godot 4.8 and GDScript. The race car and drivers are original, self-contained Blender glTF assets with embedded materials; tracks and scenery remain procedurally generated.
 
 ## Tracks
 
@@ -18,11 +18,11 @@ Use the mouse, arrow keys and **Enter**, or press **1**, **2**, or **3** for qui
 
 ## Driver avatars
 
-The start menu includes male and female anime-style driver portraits in portrait-only circular buttons; border color and thickness show the selection. Both characters are explicitly adults (**21+**) and wear sporty, fitted but non-explicit racing outfits. Click a portrait or press **Q** / **E** to change the selected driver. The choice is reflected by the visible 3D driver in either car and is retained while switching tracks during the same session.
+The start menu includes male and female anime-style driver portraits in portrait-only circular buttons; border color and thickness show the selection. Both characters are explicitly adults (**21+**) and wear sporty, fitted but non-explicit racing outfits. Click a portrait or press **Q** / **E** to change the selected driver. The choice is reflected by the original 3D driver model in either car, with a modeled face, hair, gloves, and seated pose, and is retained while switching tracks during the same session.
 
 ## Cars
 
-- **Race car:** low nose, front and rear wings, side pods, cockpit and halo, mirrors, and detailed rims
+- **Race car:** original Blender formula-style model with sculpted bodywork, multi-element wings, suspension, cockpit and halo, mirrors, LED lights, detailed brake assemblies, and animated wheels
 - **Rally car:** taller body, large tires, roof light pod, bull bar, mudflaps, and a rear-mounted spare wheel
 
 The rally car has different handling and retains more grip on loose surfaces. Rally Valley also has a loose dirt surface and rolling resistance. Forward top speed is approximately **173 km/h** for the race car and **144 km/h** for the rally car. Above **24 m/s**, progressive steering assistance keeps fast corners controllable; normal-speed and handbrake steering are unchanged.
@@ -36,6 +36,23 @@ The elevated track set uses a new best-time table, so records from the old layou
 ## Drifting
 
 Hold **accelerate and brake together** to pull the handbrake. You can use **Space** as the brake, including **W + Space** for drifting. The car keeps its momentum with reduced tire grip, allowing it to slide while you steer. Release the handbrake to regain grip. A **DRIFT!** indicator appears when the car is actually sliding.
+
+## Original 3D models
+
+The self-contained models are in `assets/models/`:
+
+- `race_car.glb` - body, cockpit, four separate wheel assemblies, and steering pivots
+- `driver_male.glb` and `driver_female.glb` - seated, multi-material anime-style drivers
+
+![Original race car and driver models](docs/model-previews.jpg)
+
+Their reproducible Blender source is `tools/create_models.py`; no external textures or model downloads are required. Regenerate the GLBs with Blender 5.x from the repository root:
+
+```bash
+flatpak run --filesystem="$PWD" org.blender.Blender \
+  --background --factory-startup --python-exit-code 1 \
+  --python tools/create_models.py
+```
 
 ## Run
 
