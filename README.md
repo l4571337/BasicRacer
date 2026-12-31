@@ -40,11 +40,11 @@ All four GLBs have embedded textures and separate `Wheel_FL`, `Wheel_FR`, `Wheel
 
 ## Vehicle dynamics and suspension
 
-The car uses a custom load-sensitive vehicle model with separate longitudinal and lateral motion, front/rear tire slip angles, surface-dependent grip, and yaw inertia. Tire forces respond to total planar slip, including low-speed side slides and wall recovery; steering also behaves correctly in reverse. Acceleration, braking, and cornering calculate longitudinal and lateral load transfer, which changes the available tire grip.
+The car uses a custom load-sensitive vehicle model with separate longitudinal and lateral motion, front/rear tire slip angles, surface-dependent grip, and yaw inertia. Full-3D, momentum-preserving velocity updates prevent slope/contact reconstruction spikes, while rolling and aerodynamic drag are applied exactly once. Tire forces respond to total planar slip, including low-speed side slides and wall recovery; steering also behaves correctly in reverse. Acceleration, braking, and cornering calculate longitudinal and lateral load transfer, which changes the available tire grip.
 
 Each wheel has a raycast spring/damper with measured travel, compression/extension limits, and a normalized load. The body and driver form the sprung mass while the wheels remain unsprung. Dynamic struts, independent wheel travel and spin, steering visuals, chassis pitch/roll/heave, and landing impulses make the calculated suspension visible. A controlled slide modestly reduces rear grip and locks the rear-wheel visuals while the front wheels continue rolling. Stability assistance limits slip angle, yaw, and body roll instead of allowing a spin-out.
 
-Drive off a crest or a ramp and the car retains its full 3D momentum under gravity, with only limited aerodynamic pitch/yaw control. Landing applies a suspension and speed impulse based on impact velocity. A short contact grace period filters tiny mesh seams without suppressing real jumps, and **AIR!** appears during sustained flight. Race resets and track changes refresh floor contact at the new spawn so the previous track's slope cannot affect the first driving tick.
+Drive off a crest or a ramp and the car retains its full 3D momentum under gravity, with only limited aerodynamic pitch/yaw control. Upward takeoffs preserve the valid ramp tangent; abrupt lip/seam normals cannot replace it. Landing measures closing speed along the floor normal and applies a persistent tangential speed impulse while the suspension absorbs the normal impact. A short contact grace period filters tiny mesh seams without suppressing real jumps, and **AIR!** appears during sustained flight. Race resets and track changes refresh floor contact at the new spawn so the previous track's slope cannot affect the first driving tick.
 
 Rally Valley contains **two striped collision ramps**, each 7 m long and 1.20 m high. Their approach, airborne corridor, and 45 m landing runout use raised natural terrain collision to keep the car contained.
 
@@ -56,7 +56,7 @@ The redesigned track set uses **`times_v3`**, so records from the old layouts ar
 
 ## Controlled sliding
 
-While moving and steering, press **Space** or the assigned brake key to produce a small controlled slide. **W + Space** and the other accelerate+brake combinations also work. Straight-line braking without steering remains normal braking. The car keeps most of its momentum, but stability assistance limits the slide to about **10° of slip**, reduces yaw and body roll, and prevents an uncontrolled spin or overturn. Normal cornering has a separate **18°** safety limit. Release the brake to regain grip; a **SLIDE!** indicator appears while the car is actually sliding.
+While moving, press **Space** (or the remapped **Slide** key) to produce a small controlled slide; steering initiates the cornering slide. **W + Space** also works, and **W + S** remains available as a legacy shortcut. **S / Down** is exclusively service braking/reverse unless that explicit accelerate+brake shortcut is held. Straight-line Space does not reverse the car. Stability assistance limits the slide to about **10° of slip**, reduces yaw and body roll, and prevents an uncontrolled spin or overturn. Normal cornering has a separate **18° surface-plane** safety limit. Release Slide to regain grip; a **SLIDE!** indicator appears while the car is actually sliding.
 
 ## 3D models and reproducible sources
 
@@ -184,19 +184,30 @@ godot --path .
 - **Z / C** in the menu: previous / next car (or click a car card)
 - **1 / 2 / 3 / 4** in the menu: quick-start Alpine, Canyon, Rally, or Handling Lab with the selected car
 - **W** or **Up arrow**: accelerate
-- **S**, **Down arrow**, or **Space**: brake / reverse
-- **Space / assigned brake while steering**: small controlled slide; **W + Space** and **W + S** also work
+- **S** or **Down arrow**: service brake / reverse
+- **Space**: controlled slide while moving; **W + Space** works, and **W + S** remains as a legacy shortcut
 - **A, D** or **Left, Right arrows**: steer
 - **R**: restart the race
 - **Esc**: return to the car/track menu
 
 ### Changing controls
 
-Open **Controls** in the start menu to rebind each displayed key slot for acceleration, braking/reverse, steering, and restart. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as an alternative brake.
+Open **Controls** in the start menu to rebind each displayed key slot for acceleration, braking/reverse, sliding, steering, and restart. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as the dedicated Slide key.
 
-Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Sliding uses the currently assigned brake and steering actions; accelerate+brake remains an optional way to request the same controlled slide.
+Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Sliding uses the dedicated Slide action; accelerate+brake remains an optional legacy shortcut. When an older config has three brake keys and no Slide key, the first two remain brake/reverse and the third is migrated to Slide.
 
 Natural banks and the continuous terrain provide containment during slides and wall impacts without visible guardrails. Pass all three checkpoints and cross the checkered start/finish line to complete a lap.
+
+## Driving test session
+
+Run the deterministic 60 Hz regression suite with Python 3 and Godot 4.8:
+
+```bash
+python3 tests/run_driving_tests.py --mode quick
+python3 tests/run_driving_tests.py --mode full
+```
+
+The full mode covers 12 laps, 24 ramp cases, flat steering/braking/slide maneuvers, input migration, containment, resets, and the Handling Lab. Tests run sequentially with isolated save data. See [`tests/README.md`](tests/README.md) for handling-preset comparisons and [`docs/driving-validation.md`](docs/driving-validation.md) for measured before/after results.
 
 ## Native Linux build
 

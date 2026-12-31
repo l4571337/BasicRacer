@@ -16,6 +16,7 @@ const SLIDE_REAR_STIFFNESS: float = 0.70
 const SLIDE_DRAG_SCALE: float = 0.75
 const GRAVITY: float = 18.0
 const GROUND_CONTACT_GRACE: float = 0.08
+const GROUND_NORMAL_MAX_STEP_DEG: float = 20.0
 const VISUAL_STEERING_ANGLE: float = 0.32
 const RACE_CAR_MODEL: PackedScene = preload("res://assets/models/race_car.glb")
 const FEMALE_DRIVER_MODEL: PackedScene = preload("res://assets/models/driver_female.glb")
@@ -64,7 +65,6 @@ var offroad_max_speed: float = 8.0
 var acceleration: float = 13.5
 var reverse_acceleration: float = 9.0
 var braking: float = 24.0
-var friction: float = 0.8
 var offroad_drag: float = 12.0
 var handbrake_drag: float = 2.5
 var rolling_resistance: float = 0.8
@@ -129,7 +129,8 @@ func _ready() -> void:
     # Snap small mesh seams without gluing the car to the dedicated ramp lips.
     floor_snap_length = 0.50
     floor_constant_speed = true
-    floor_max_angle = deg_to_rad(50.0)
+    # Ramp end faces and containment banks are walls, not driveable floor.
+    floor_max_angle = deg_to_rad(40.0)
     _build_collision()
     set_car_style(car_style)
 
@@ -188,7 +189,6 @@ func _configure_handling() -> void:
         acceleration = 11.5
         reverse_acceleration = 9.0
         braking = 22.0
-        friction = 1.1
         offroad_drag = 7.0
         handbrake_drag = 2.0
         rolling_resistance = 1.2
@@ -220,7 +220,6 @@ func _configure_handling() -> void:
         acceleration = 13.5
         reverse_acceleration = 9.0
         braking = 24.0
-        friction = 0.8
         offroad_drag = 12.0
         handbrake_drag = 2.5
         rolling_resistance = 0.8
@@ -285,12 +284,13 @@ func _physics_process(delta: float) -> void:
 
     var accelerating: bool = Input.is_action_pressed(&"accelerate")
     var braking_pressed: bool = Input.is_action_pressed(&"brake")
+    var slide_pressed: bool = Input.is_action_pressed(&"slide")
     var steering_target: float = Input.get_axis(&"steer_left", &"steer_right")
-    var cornering: bool = absf(steering_target) > 0.15 or absf(_steering) > 0.15
     var forward_slide_speed: bool = speed > DRIFT_MIN_SPEED
-    # Brake/Space while steering requests a small slide. Without steering it
-    # remains a normal brake; accelerate+brake retains the established shortcut.
-    _handbrake = braking_pressed and _grounded and forward_slide_speed and (accelerating or cornering)
+    var legacy_shortcut: bool = accelerating and braking_pressed
+    # Service braking never requests a slide unless the established
+    # accelerate+brake shortcut is explicitly held.
+    _handbrake = _grounded and forward_slide_speed and (slide_pressed or legacy_shortcut)
     var throttle: float = Input.get_axis(&"brake", &"accelerate")
     var steering_response: float = STEERING_RESPONSE if absf(steering_target) > 0.01 else STEERING_CENTER_RESPONSE
     if not _grounded:
@@ -303,9 +303,10 @@ func _physics_process(delta: float) -> void:
 
     var on_floor: bool = is_on_floor()
     if on_floor:
-        if not _grounded:
+        var new_contact: bool = not _grounded
+        _update_ground_normal(get_floor_normal(), new_contact)
+        if new_contact:
             _on_landing(velocity)
-        _last_ground_normal = get_floor_normal().normalized()
         _off_floor_time = 0.0
         _grounded = true
     elif _grounded:
@@ -326,9 +327,10 @@ func _physics_process(delta: float) -> void:
     move_and_slide()
     var now_grounded: bool = is_on_floor()
     if now_grounded:
-        _last_ground_normal = get_floor_normal().normalized()
+        var new_landing: bool = not was_grounded
+        _update_ground_normal(get_floor_normal(), new_landing)
         _off_floor_time = 0.0
-        if not was_grounded:
+        if new_landing:
             _on_landing(pre_move_velocity)
         _grounded = true
     elif not was_grounded:
@@ -344,11 +346,22 @@ func _physics_process(delta: float) -> void:
         reset_to(track.get_start_transform())
 
 
+func _update_ground_normal(candidate: Vector3, new_contact: bool) -> void:
+    if candidate.length_squared() < 0.5:
+        return
+    var normal: Vector3 = candidate.normalized()
+    var previous: Vector3 = _last_ground_normal.normalized()
+    var continuous: bool = previous.dot(normal) >= cos(deg_to_rad(GROUND_NORMAL_MAX_STEP_DEG))
+    # A lip or mesh seam must not replace a valid takeoff tangent. Genuine
+    # new landings and ordinary continuous slope changes are always accepted.
+    if new_contact or previous.length_squared() < 0.5 or continuous:
+        _last_ground_normal = normal
+
+
 func _current_ground_normal() -> Vector3:
-    var normal: Vector3 = get_floor_normal()
-    if normal.length_squared() > 0.5:
-        return normal.normalized()
-    return _last_ground_normal.normalized()
+    if _last_ground_normal.length_squared() > 0.5:
+        return _last_ground_normal.normalized()
+    return Vector3.UP
 
 
 func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> void:
@@ -359,13 +372,11 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
         forward = Vector3.FORWARD
     forward = forward.normalized()
     var right: Vector3 = forward.cross(normal).normalized()
-    var flat_forward: Vector3 = Vector3(forward.x, 0.0, forward.z).normalized()
-    var flat_right: Vector3 = Vector3(right.x, 0.0, right.z).normalized()
-    var horizontal_velocity: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
     var previous_speed: float = speed
-    # Horizontal projection avoids losing engine force to repeated slope projection.
-    speed = horizontal_velocity.dot(flat_forward) / maxf(Vector2(forward.x, forward.z).length(), 0.05)
-    _lateral_speed = horizontal_velocity.dot(flat_right) / maxf(Vector2(right.x, right.z).length(), 0.05)
+    speed = velocity.dot(forward)
+    _lateral_speed = velocity.dot(right)
+    var initial_projected_speed: float = speed
+    var initial_projected_lateral: float = _lateral_speed
 
     if _handbrake:
         speed = move_toward(speed, 0.0, handbrake_drag * SLIDE_DRAG_SCALE * delta)
@@ -383,12 +394,11 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
         else:
             var reverse_ratio: float = clampf(absf(speed) / max_reverse_speed, 0.0, 1.0)
             speed -= reverse_acceleration * (1.0 - 0.65 * reverse_ratio) * delta
-    else:
-        speed = move_toward(speed, 0.0, friction * delta)
 
     var slope_gravity: Vector3 = Vector3.DOWN - normal * Vector3.DOWN.dot(normal)
     speed += slope_gravity.dot(forward) * GRAVITY * delta
     var surface_drag: float = (0.0 if on_track else offroad_drag) + _surface_additional_drag
+    # Rolling and aerodynamic drag are applied once for every throttle state.
     speed = _apply_drag(speed, delta, surface_drag)
     if on_track:
         var surface_speed_limit: float = max_speed * _surface_speed_scale
@@ -449,8 +459,12 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
         _yaw_rate = move_toward(_yaw_rate, 0.0, 5.0 * delta)
     _limit_slip_angle(normal, delta)
 
-    # Linear momentum keeps its direction while the tires rotate the chassis.
-    velocity = forward * speed + right * _lateral_speed - normal * 0.65
+    # Apply only control deltas so contact state cannot rebuild and amplify
+    # momentum. Without floor contact, preserve normal velocity for takeoff.
+    velocity += forward * (speed - initial_projected_speed) \
+        + right * (_lateral_speed - initial_projected_lateral)
+    if is_on_floor():
+        velocity -= normal * 0.65
 
 
 func _limit_slip_angle(normal: Vector3, delta: float) -> void:
@@ -561,19 +575,33 @@ func _align_to_surface(surface_normal: Vector3, delta: float) -> void:
 func _on_takeoff(pre_move_velocity: Vector3) -> void:
     _grounded = false
     _air_time = 0.0
+    var normal: Vector3 = _last_ground_normal.normalized()
+    var horizontal: Vector3 = Vector3(pre_move_velocity.x, 0.0, pre_move_velocity.z)
+    if normal.y > 0.50 and horizontal.length_squared() > DRIFT_MIN_SPEED * DRIFT_MIN_SPEED:
+        # A constrained car follows the ramp even when CharacterBody3D reports
+        # a flattened post-slide velocity. Preserve that horizontal momentum
+        # and restore the upward component of the actual ramp tangent.
+        var tangent_y: float = -(horizontal.x * normal.x + horizontal.z * normal.z) / normal.y
+        if tangent_y > 0.0:
+            velocity.y = maxf(pre_move_velocity.y, tangent_y)
     var forward: Vector3 = -global_transform.basis.z
-    _pitch_rate = clampf(forward.y * 0.12 + pre_move_velocity.y * 0.008, -0.15, 0.30)
+    _pitch_rate = clampf(forward.y * 0.12 + velocity.y * 0.008, -0.15, 0.30)
     _yaw_rate *= 0.85
 
 
 func _on_landing(pre_move_velocity: Vector3) -> void:
     _grounded = true
     _off_floor_time = 0.0
-    _landing_impact = absf(pre_move_velocity.y)
+    var normal: Vector3 = _current_ground_normal()
+    _landing_impact = maxf(0.0, -pre_move_velocity.dot(normal))
     _body_impulse = clampf(_landing_impact * 0.025, 0.0, 0.18)
     for wheel in _wheel_states:
         wheel.travel_velocity += clampf(_landing_impact * 0.22, 0.0, 2.8)
-    speed *= maxf(0.82, 1.0 - _landing_impact * 0.012)
+    var speed_factor: float = maxf(0.82, 1.0 - _landing_impact * 0.012)
+    var normal_velocity: float = velocity.dot(normal)
+    var tangent_velocity: Vector3 = velocity - normal * normal_velocity
+    velocity = tangent_velocity * speed_factor + normal * normal_velocity
+    speed *= speed_factor
     _pitch_rate = 0.0
     _yaw_rate *= 0.65
     _air_time = 0.0

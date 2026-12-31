@@ -1,11 +1,12 @@
 class_name ControlBindings
 extends RefCounted
 
-const ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset", "menu"]
-const EDITABLE_ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset"]
+const ACTIONS: Array[String] = ["accelerate", "brake", "slide", "steer_left", "steer_right", "reset", "menu"]
+const EDITABLE_ACTIONS: Array[String] = ["accelerate", "brake", "slide", "steer_left", "steer_right", "reset"]
 const DEFAULT_KEYS: Dictionary = {
     "accelerate": [KEY_W, KEY_UP],
-    "brake": [KEY_S, KEY_DOWN, KEY_SPACE],
+    "brake": [KEY_S, KEY_DOWN],
+    "slide": [KEY_SPACE],
     "steer_left": [KEY_A, KEY_LEFT],
     "steer_right": [KEY_D, KEY_RIGHT],
     "reset": [KEY_R],
@@ -14,6 +15,7 @@ const DEFAULT_KEYS: Dictionary = {
 const ACTION_LABELS: Dictionary = {
     "accelerate": "Accelerate",
     "brake": "Brake / reverse",
+    "slide": "Slide",
     "steer_left": "Steer left",
     "steer_right": "Steer right",
     "reset": "Restart race",
@@ -102,6 +104,24 @@ func load_from_disk() -> void:
         return
 
     var candidate: Dictionary = DEFAULT_KEYS.duplicate(true)
+    var stored_brake: Variant = config.get_value("bindings", "brake", [])
+    if not config.has_section_key("bindings", "slide") and stored_brake is Array and stored_brake.size() == 3:
+        # Legacy brake slot three was the slide key. Preserve customized keys
+        # while splitting service braking from the dedicated slide action.
+        var legacy_keys: Array = []
+        for value in stored_brake:
+            if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+                legacy_keys.clear()
+                break
+            var key: int = int(value)
+            if not is_valid_key(key):
+                legacy_keys.clear()
+                break
+            legacy_keys.append(key)
+        if legacy_keys.size() == 3:
+            candidate["brake"] = [legacy_keys[0], legacy_keys[1]]
+            candidate["slide"] = [legacy_keys[2]]
+
     for action in EDITABLE_ACTIONS:
         var stored: Variant = config.get_value("bindings", action, [])
         if not stored is Array:

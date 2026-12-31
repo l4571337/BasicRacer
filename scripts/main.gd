@@ -374,15 +374,17 @@ func _update_controls_hint() -> void:
     var accelerate_primary: String = control_bindings.get_key_name(control_bindings.get_key("accelerate", 0))
     var accelerate_alternative: String = control_bindings.get_key_name(control_bindings.get_key("accelerate", 1))
     var brake_primary: String = control_bindings.get_key_name(control_bindings.get_key("brake", 0))
-    var brake_alternative: String = control_bindings.get_key_name(control_bindings.get_key("brake", 2))
+    var brake_alternative: String = control_bindings.get_key_name(control_bindings.get_key("brake", 1))
+    var slide_key: String = control_bindings.get_key_name(control_bindings.get_key("slide", 0))
     var left_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_left", 0))
     var right_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_right", 0))
     var reset_key: String = control_bindings.get_key_name(control_bindings.get_key("reset", 0))
-    controls_label.text = "%s/%s: Accelerate    |    %s/%s: Brake/Slide    |    %s/%s: Steer    |    %s: Restart    |    Esc: Menu" % [
+    controls_label.text = "%s/%s: Accelerate   |   %s/%s: Brake   |   %s: Slide   |   %s/%s: Steer   |   %s: Restart   |   Esc: Menu" % [
         accelerate_primary,
         accelerate_alternative,
         brake_primary,
         brake_alternative,
+        slide_key,
         left_key,
         right_key,
         reset_key,
@@ -476,5 +478,5 @@ func _bind_keys(action: StringName, keys: Array) -> void:
 
 
 func _release_driving_inputs() -> void:
-    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
+    for action in [&"accelerate", &"brake", &"slide", &"steer_left", &"steer_right"]:
         Input.action_release(action)
