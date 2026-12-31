@@ -8,12 +8,7 @@ const STEERING_CENTER_RESPONSE: float = 8.0
 const DRIFT_MIN_SPEED: float = 4.0
 const NORMAL_YAW_LIMIT: float = 1.40
 const REVERSE_YAW_LIMIT: float = 2.4
-const SLIDE_YAW_LIMIT: float = 0.75
 const NORMAL_SLIP_LIMIT: float = 18.0
-const SLIDE_SLIP_LIMIT: float = 10.0
-const SLIDE_REAR_GRIP: float = 0.55
-const SLIDE_REAR_STIFFNESS: float = 0.70
-const SLIDE_DRAG_SCALE: float = 0.75
 const GRAVITY: float = 18.0
 const GROUND_CONTACT_GRACE: float = 0.08
 const GROUND_NORMAL_MAX_STEP_DEG: float = 20.0
@@ -66,7 +61,6 @@ var acceleration: float = 13.5
 var reverse_acceleration: float = 9.0
 var braking: float = 24.0
 var offroad_drag: float = 12.0
-var handbrake_drag: float = 2.5
 var rolling_resistance: float = 0.8
 var aerodynamic_drag: float = 0.0022
 var mass: float = 780.0
@@ -91,7 +85,6 @@ var collision_height: float = 4.4
 var strut_radius: float = 0.020
 
 var _steering: float = 0.0
-var _is_drifting: bool = false
 var _grounded: bool = false
 var _air_time: float = 0.0
 var _off_floor_time: float = 0.0
@@ -108,7 +101,6 @@ var _surface_label: String = "Asphalt"
 var _surface_additional_drag: float = 0.0
 var _surface_traction_scale: float = 1.0
 var _surface_speed_scale: float = 1.0
-var _handbrake: bool = false
 var _front_load_ratio: float = 0.46
 var _rear_load_ratio: float = 0.54
 var _left_load_ratio: float = 0.5
@@ -190,7 +182,6 @@ func _configure_handling() -> void:
         reverse_acceleration = 9.0
         braking = 22.0
         offroad_drag = 7.0
-        handbrake_drag = 2.0
         rolling_resistance = 1.2
         aerodynamic_drag = 0.0022
         mass = 1150.0
@@ -221,7 +212,6 @@ func _configure_handling() -> void:
         reverse_acceleration = 9.0
         braking = 24.0
         offroad_drag = 12.0
-        handbrake_drag = 2.5
         rolling_resistance = 0.8
         aerodynamic_drag = 0.0022
         mass = 780.0
@@ -282,21 +272,11 @@ func _physics_process(delta: float) -> void:
             _surface_mu = road_surface_mu
     _surface_mu *= float(surface_info.get("grip_scale", 1.0))
 
-    var accelerating: bool = Input.is_action_pressed(&"accelerate")
-    var braking_pressed: bool = Input.is_action_pressed(&"brake")
-    var slide_pressed: bool = Input.is_action_pressed(&"slide")
     var steering_target: float = Input.get_axis(&"steer_left", &"steer_right")
-    var forward_slide_speed: bool = speed > DRIFT_MIN_SPEED
-    var legacy_shortcut: bool = accelerating and braking_pressed
-    # Service braking never requests a slide unless the established
-    # accelerate+brake shortcut is explicitly held.
-    _handbrake = _grounded and forward_slide_speed and (slide_pressed or legacy_shortcut)
     var throttle: float = Input.get_axis(&"brake", &"accelerate")
     var steering_response: float = STEERING_RESPONSE if absf(steering_target) > 0.01 else STEERING_CENTER_RESPONSE
     if not _grounded:
         steering_response = 2.0
-    elif _handbrake:
-        steering_response *= 0.85
     _steering = lerpf(_steering, steering_target, 1.0 - exp(-steering_response * delta))
     if absf(_steering) < 0.001:
         _steering = 0.0
@@ -339,8 +319,6 @@ func _physics_process(delta: float) -> void:
 
     _update_suspension(delta)
     _update_model_animation(delta)
-    _is_drifting = _grounded and _horizontal_speed() > DRIFT_MIN_SPEED \
-        and get_drift_angle() > 5.0 and (_handbrake or absf(_yaw_rate) > 0.75)
 
     if global_position.y < RaceTrack.GROUND_Y - 20.0 and track != null:
         reset_to(track.get_start_transform())
@@ -378,9 +356,7 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     var initial_projected_speed: float = speed
     var initial_projected_lateral: float = _lateral_speed
 
-    if _handbrake:
-        speed = move_toward(speed, 0.0, handbrake_drag * SLIDE_DRAG_SCALE * delta)
-    elif throttle > 0.0:
+    if throttle > 0.0:
         if speed < -0.15:
             speed = move_toward(speed, 0.0, _braking_deceleration() * delta)
         else:
@@ -429,9 +405,6 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     var rear_max: float = _surface_mu * GRAVITY * _rear_load_ratio * load_sensitivity
     var front_stiffness: float = front_cornering_stiffness
     var rear_stiffness: float = rear_cornering_stiffness
-    if _handbrake:
-        rear_max *= SLIDE_REAR_GRIP
-        rear_stiffness *= SLIDE_REAR_STIFFNESS
     var front_force: float = -clampf(front_slip * front_stiffness, -front_max, front_max)
     var rear_force: float = -clampf(rear_slip * rear_stiffness, -rear_max, rear_max)
     var traction_speed: float = clampf(planar_speed / 3.0, 0.0, 1.0)
@@ -448,9 +421,6 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     if speed < -0.15:
         yaw_damping = 0.45
         yaw_limit = REVERSE_YAW_LIMIT
-    if _handbrake:
-        yaw_damping = 2.4
-        yaw_limit = SLIDE_YAW_LIMIT
     _yaw_rate *= exp(-yaw_damping * delta)
     _yaw_rate = clampf(_yaw_rate, -yaw_limit, yaw_limit)
     if absf(speed) > 0.15:
@@ -471,7 +441,7 @@ func _limit_slip_angle(normal: Vector3, delta: float) -> void:
     # Keep the chassis aligned with travel instead of allowing a spin-out.
     if speed <= 0.15:
         return
-    if not _handbrake and absf(_steering) < 0.05 and absf(_yaw_rate) < 0.10:
+    if absf(_steering) < 0.05 and absf(_yaw_rate) < 0.10:
         return
     var travel: Vector3 = velocity - normal * velocity.dot(normal)
     if travel.length_squared() < DRIFT_MIN_SPEED * DRIFT_MIN_SPEED:
@@ -483,11 +453,11 @@ func _limit_slip_angle(normal: Vector3, delta: float) -> void:
     travel = travel.normalized()
     forward = forward.normalized()
     var angle: float = forward.signed_angle_to(travel, normal)
-    var limit: float = deg_to_rad(SLIDE_SLIP_LIMIT if _handbrake else NORMAL_SLIP_LIMIT)
+    var limit: float = deg_to_rad(NORMAL_SLIP_LIMIT)
     if absf(angle) <= limit:
         return
     # signed_angle_to points toward the travel vector, so this correction
-    # removes only the excess slip and preserves the intended small slide.
+    # removes only excess slip while preserving the car's momentum.
     var excess: float = angle - signf(angle) * limit
     global_transform.basis = Basis(normal, excess) * global_transform.basis
     _yaw_rate *= exp(-8.0 * delta)
@@ -579,7 +549,7 @@ func _on_takeoff(pre_move_velocity: Vector3) -> void:
     var horizontal: Vector3 = Vector3(pre_move_velocity.x, 0.0, pre_move_velocity.z)
     if normal.y > 0.50 and horizontal.length_squared() > DRIFT_MIN_SPEED * DRIFT_MIN_SPEED:
         # A constrained car follows the ramp even when CharacterBody3D reports
-        # a flattened post-slide velocity. Preserve that horizontal momentum
+        # a flattened post-contact velocity. Preserve that horizontal momentum
         # and restore the upward component of the actual ramp tangent.
         var tangent_y: float = -(horizontal.x * normal.x + horizontal.z * normal.z) / normal.y
         if tangent_y > 0.0:
@@ -613,7 +583,6 @@ func reset_to(new_transform: Transform3D) -> void:
     speed = 0.0
     _lateral_speed = 0.0
     _steering = 0.0
-    _is_drifting = false
     _grounded = false
     _air_time = 0.0
     _off_floor_time = 0.0
@@ -679,10 +648,6 @@ func get_drift_angle() -> float:
     return rad_to_deg(acos(alignment))
 
 
-func is_drifting() -> bool:
-    return _is_drifting
-
-
 func is_airborne() -> bool:
     return not _grounded
 
@@ -715,10 +680,6 @@ func get_suspension_telemetry() -> Array[Dictionary]:
             "grounded": wheel.grounded,
         })
     return result
-
-
-func _horizontal_speed() -> float:
-    return Vector2(velocity.x, velocity.z).length()
 
 
 func _update_suspension(delta: float) -> void:
@@ -766,8 +727,7 @@ func _update_model_animation(delta: float) -> void:
     var average_travel: float = 0.0
     for wheel in _wheel_states:
         average_travel += wheel.travel
-        if not (_handbrake and not wheel.front):
-            wheel.spin_angle = fmod(wheel.spin_angle - speed * delta / wheel.radius, TAU)
+        wheel.spin_angle = fmod(wheel.spin_angle - speed * delta / wheel.radius, TAU)
         wheel.pivot.position = wheel.rest_position + Vector3(0.0, wheel.travel, 0.0)
         if wheel.front:
             wheel.pivot.rotation.y = -_steering * VISUAL_STEERING_ANGLE
@@ -777,8 +737,7 @@ func _update_model_animation(delta: float) -> void:
     average_travel /= float(_wheel_states.size())
 
     var pitch_target: float = clampf(_longitudinal_acceleration * 0.0045, -0.065, 0.065)
-    var roll_limit: float = 0.035 if _handbrake else 0.075
-    var roll_target: float = clampf(_lateral_acceleration * 0.0060, -roll_limit, roll_limit)
+    var roll_target: float = clampf(_lateral_acceleration * 0.0060, -0.075, 0.075)
     if not _grounded:
         pitch_target = 0.0
         roll_target = 0.0

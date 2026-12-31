@@ -13,7 +13,7 @@ Choose one of three elevated race tracks or the open handling arena in the start
 
 Every car can be used on every track and in the Handling Lab. The selected car is retained when switching tracks during the same session, and the waitress remains the fixed driver.
 
-The Handling Lab is intentionally **not a timed lap track**. Its flat, solid floor and visible perimeter let you compare acceleration, braking, cornering, and controlled slides without falling off an elevated road. Each surface changes grip, rolling resistance, traction, and/or the speed limit; the HUD shows the surface currently under the car. Ice has low grip and longer braking, while sand and grass add substantial drag. The three race tracks retain their existing best-time tables; free roam never records a lap.
+The Handling Lab is intentionally **not a timed lap track**. Its flat, solid floor and visible perimeter let you compare acceleration, braking, and cornering without falling off an elevated road. Each surface changes grip, rolling resistance, traction, and/or the speed limit; the HUD shows the surface currently under the car. Ice has low grip and longer braking, while sand and grass add substantial drag. The three race tracks retain their existing best-time tables; free roam never records a lap.
 
 The layouts are designed for laps of roughly one minute, depending on driving style and car. They include real elevation and sloped collision surfaces. **No visible guardrails are instantiated on the race tracks.** Irregular natural banks, a continuous rolling heightfield, and a joined outer ground surface provide containment without rectangular terrain holes or overlapping verge colliders. Natural banks rise through each jump approach, flight path, and landing runout.
 
@@ -30,7 +30,7 @@ The waitress is the only driver offered; there is no male option or driver-cycli
 Choose one of four **CC0 Kayque Rally Cars** before choosing a track. Click a car card or press **Z** / **C** to cycle through them. Each has its own body style, source dimensions, and slightly different arcade handling:
 
 - **Pitanga — FWD:** stable compact hatchback with predictable grip and calm steering; approximately **152 km/h** top speed
-- **Facho — RWD:** agile coupe with stronger acceleration, sharper steering, and the most responsive controlled slide; approximately **167 km/h**
+- **Facho — RWD:** agile coupe with stronger acceleration, sharper steering, and stability-assisted cornering; approximately **167 km/h**
 - **Serrano — AWD:** balanced turbo sedan with strong braking and all-surface traction; approximately **159 km/h**
 - **Baixio 28 — AWD:** raised off-road hatchback with long-travel soft suspension and the best loose/off-road grip; approximately **145 km/h**
 
@@ -40,9 +40,9 @@ All four GLBs have embedded textures and separate `Wheel_FL`, `Wheel_FR`, `Wheel
 
 ## Vehicle dynamics and suspension
 
-The car uses a custom load-sensitive vehicle model with separate longitudinal and lateral motion, front/rear tire slip angles, surface-dependent grip, and yaw inertia. Full-3D, momentum-preserving velocity updates prevent slope/contact reconstruction spikes, while rolling and aerodynamic drag are applied exactly once. Tire forces respond to total planar slip, including low-speed side slides and wall recovery; steering also behaves correctly in reverse. Acceleration, braking, and cornering calculate longitudinal and lateral load transfer, which changes the available tire grip.
+The car uses a custom load-sensitive vehicle model with separate longitudinal and lateral motion, front/rear tire slip angles, surface-dependent grip, and yaw inertia. Full-3D, momentum-preserving velocity updates prevent slope/contact reconstruction spikes, while rolling and aerodynamic drag are applied exactly once. Tire forces respond to total planar slip, including low-speed lateral motion and wall recovery; steering also behaves correctly in reverse. Acceleration, braking, and cornering calculate longitudinal and lateral load transfer, which changes the available tire grip.
 
-Each wheel has a raycast spring/damper with measured travel, compression/extension limits, and a normalized load. The body and driver form the sprung mass while the wheels remain unsprung. Dynamic struts, independent wheel travel and spin, steering visuals, chassis pitch/roll/heave, and landing impulses make the calculated suspension visible. A controlled slide modestly reduces rear grip and locks the rear-wheel visuals while the front wheels continue rolling. Stability assistance limits slip angle, yaw, and body roll instead of allowing a spin-out.
+Each wheel has a raycast spring/damper with measured travel, compression/extension limits, and a normalized load. The body and driver form the sprung mass while the wheels remain unsprung. Dynamic struts, independent wheel travel and spin, steering visuals, chassis pitch/roll/heave, and landing impulses make the calculated suspension visible. All four wheel visuals continue rolling during ordinary braking. Stability assistance limits normal cornering slip angle, yaw, and body roll to help prevent a spin-out.
 
 Drive off a crest or a ramp and the car retains its full 3D momentum under gravity, with only limited aerodynamic pitch/yaw control. Upward takeoffs preserve the valid ramp tangent; abrupt lip/seam normals cannot replace it. Landing measures closing speed along the floor normal and applies a persistent tangential speed impulse while the suspension absorbs the normal impact. A short contact grace period filters tiny mesh seams without suppressing real jumps, and **AIR!** appears during sustained flight. Race resets and track changes refresh floor contact at the new spawn so the previous track's slope cannot affect the first driving tick.
 
@@ -54,9 +54,9 @@ The HUD shows the current lap time, last lap, and best lap on the three race tra
 
 The redesigned track set uses **`times_v3`**, so records from the old layouts are not mixed in. Existing **`times_v2`** records and unrelated save data are preserved on disk rather than deleted or migrated into incomparable leaderboards. Restarting with **R** resets the current timer without recording the incomplete lap. Opening the track menu stops the timer; choosing a track starts a fresh one.
 
-## Controlled sliding
+## Braking and cornering
 
-While moving, press **Space** (or the remapped **Slide** key) to produce a small controlled slide; steering initiates the cornering slide. **W + Space** also works, and **W + S** remains available as a legacy shortcut. **S / Down** is exclusively service braking/reverse unless that explicit accelerate+brake shortcut is held. Straight-line Space does not reverse the car. Stability assistance limits the slide to about **10° of slip**, reduces yaw and body roll, and prevents an uncontrolled spin or overturn. Normal cornering has a separate **18° surface-plane** safety limit. Release Slide to regain grip; a **SLIDE!** indicator appears while the car is actually sliding.
+Use **S**, **Down**, or **Space** (or the remapped **Brake** keys) for ordinary braking and reverse. There is no handbrake, controlled-slide input, or accelerate+brake handling shortcut. Stability assistance limits normal cornering to about **18° of surface-plane slip** and helps prevent an uncontrolled spin or overturn. Low-grip surfaces still affect tire grip naturally, but they do not activate a separate slide mode.
 
 ## 3D models and reproducible sources
 
@@ -184,19 +184,18 @@ godot --path .
 - **Z / C** in the menu: previous / next car (or click a car card)
 - **1 / 2 / 3 / 4** in the menu: quick-start Alpine, Canyon, Rally, or Handling Lab with the selected car
 - **W** or **Up arrow**: accelerate
-- **S** or **Down arrow**: service brake / reverse
-- **Space**: controlled slide while moving; **W + Space** works, and **W + S** remains as a legacy shortcut
+- **S**, **Down arrow**, or **Space**: service brake / reverse
 - **A, D** or **Left, Right arrows**: steer
 - **R**: restart the race
 - **Esc**: return to the car/track menu
 
 ### Changing controls
 
-Open **Controls** in the start menu to rebind each displayed key slot for acceleration, braking/reverse, sliding, steering, and restart. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as the dedicated Slide key.
+Open **Controls** in the start menu to rebind each displayed key slot for acceleration, braking/reverse, steering, and restart. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as the third brake/reverse key.
 
-Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Sliding uses the dedicated Slide action; accelerate+brake remains an optional legacy shortcut. When an older config has three brake keys and no Slide key, the first two remain brake/reverse and the third is migrated to Slide.
+Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Configs from the removed Slide version migrate their two brake keys and former Slide key into three ordinary brake/reverse keys; new saves no longer contain a Slide action.
 
-Natural banks and the continuous terrain provide containment during slides and wall impacts without visible guardrails. Pass all three checkpoints and cross the checkered start/finish line to complete a lap.
+Natural banks and the continuous terrain provide containment during low-grip driving and wall impacts without visible guardrails. Pass all three checkpoints and cross the checkered start/finish line to complete a lap.
 
 ## Driving test session
 
@@ -207,7 +206,7 @@ python3 tests/run_driving_tests.py --mode quick
 python3 tests/run_driving_tests.py --mode full
 ```
 
-The full mode covers 12 laps, 24 ramp cases, flat steering/braking/slide maneuvers, input migration, containment, resets, and the Handling Lab. Tests run sequentially with isolated save data. See [`tests/README.md`](tests/README.md) for handling-preset comparisons and [`docs/driving-validation.md`](docs/driving-validation.md) for measured before/after results.
+The full mode covers 12 laps, 24 ramp cases, flat steering/braking maneuvers, input migration, containment, resets, and the Handling Lab. Tests run sequentially with isolated save data. See [`tests/README.md`](tests/README.md) for handling-preset comparisons and [`docs/driving-validation.md`](docs/driving-validation.md) for measured before/after results.
 
 ## Native Linux build
 

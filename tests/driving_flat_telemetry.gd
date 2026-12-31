@@ -18,7 +18,7 @@ func _initialize() -> void:
 
 
 func release_inputs() -> void:
-    for action in [&"accelerate", &"brake", &"slide", &"steer_left", &"steer_right"]:
+    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
         Input.action_release(action)
 
 
@@ -119,7 +119,6 @@ func begin_scenario(scenario: String) -> void:
         "max_roll": 0.0,
         "airborne_frames": 0,
         "hard_contact_frames": 0,
-        "handbrake_frames": 0,
         "first_100_kmh_frame": -1,
         "phase_max_slip": {},
         "phase_max_yaw": {},
@@ -149,8 +148,6 @@ func record_telemetry(frame: int) -> void:
         if normal.y < 0.55 and horizontal_speed > 4.0:
             hard_contact = true
     stats["frames"] = int(stats["frames"]) + 1
-    if car._handbrake:
-        stats["handbrake_frames"] = int(stats["handbrake_frames"]) + 1
     stats["max_horizontal_speed"] = maxf(float(stats["max_horizontal_speed"]), horizontal_speed)
     stats["max_velocity_length"] = maxf(float(stats["max_velocity_length"]), car.velocity.length())
     stats["max_slip"] = maxf(float(stats["max_slip"]), slip)
@@ -185,7 +182,6 @@ func record_telemetry(frame: int) -> void:
         "horizontal_speed": horizontal_speed,
         "steering": car._steering,
         "throttle": Input.get_axis(&"brake", &"accelerate"),
-        "handbrake": car._handbrake,
         "grounded": car._grounded,
         "on_floor": car.is_on_floor(),
         "air_time": car.get_air_time(),
@@ -231,8 +227,6 @@ func validate_scenario() -> void:
     var label: String = current_car_name + " " + current_scenario
     check(int(stats["hard_contact_frames"]) == 0, label + ": hard contact occurred")
     check(int(stats["airborne_frames"]) == 0, label + ": unexpected airborne frame")
-    if current_scenario != "slide":
-        check(int(stats["handbrake_frames"]) == 0, label + ": unintended handbrake activation")
     match current_scenario:
         "acceleration":
             check(float(stats["final_speed"]) > car.max_speed * 0.70, label + ": acceleration too slow")
@@ -240,15 +234,12 @@ func validate_scenario() -> void:
         "braking":
             check(float(stats["final_speed"]) <= 0.30, label + ": service brake did not stop the car")
             check(float(stats["max_slip"]) < 1.0, label + ": straight braking produced slip")
-        "slide":
-            var phase_slip: Dictionary = stats["phase_max_slip"]
-            var phase_yaw: Dictionary = stats["phase_max_yaw"]
-            var slide_slip: float = float(phase_slip.get("slide", 0.0))
-            var slide_yaw: float = float(phase_yaw.get("slide", 0.0))
-            check(slide_slip > 2.0 and slide_slip <= 10.5, label + ": slide angle outside target")
-            check(slide_yaw <= 0.80, label + ": slide yaw too high")
-            check(float(stats["final_slip"]) < 5.0, label + ": slide did not recover")
-            check(float(stats["final_speed"]) > 5.0, label + ": slide lost too much momentum")
+        "brake_corner":
+            check(float(stats["max_slip"]) <= 18.5, label + ": braking corner exceeded the normal slip limit")
+            check(float(stats["max_yaw"]) <= 1.45, label + ": braking corner exceeded the normal yaw limit")
+            check(float(stats["final_speed"]) < float(stats["initial_speed"]) - 1.0, label + ": corner braking did not slow the car")
+            check(float(stats["final_speed"]) > 0.0, label + ": corner braking unexpectedly reached reverse")
+            check(float(stats["final_slip"]) < 5.0, label + ": normal cornering did not recover")
         _:
             if current_scenario.begins_with("corner_") or current_scenario.begins_with("sweep_") or current_scenario.begins_with("step_"):
                 check(float(stats["max_slip"]) <= 18.5, label + ": normal slip limit exceeded")
@@ -314,17 +305,18 @@ func run_scenarios(selected: PackedStringArray) -> void:
                 await drive_frames(120, "coast_corner")
                 finish_scenario()
 
-    if scenario_enabled("slide", selected):
+    if scenario_enabled("brake_corner", selected):
         await reset_car()
         await accelerate_to(25.0)
-        begin_scenario("slide")
+        begin_scenario("brake_corner")
         Input.action_press(&"accelerate")
         set_steering(0.55)
         await drive_frames(30, "corner_entry")
-        Input.action_press(&"slide")
-        await drive_frames(90, "slide")
+        Input.action_release(&"accelerate")
+        Input.action_press(&"brake")
+        await drive_frames(30, "braking")
         release_inputs()
-        await drive_frames(120, "recovery")
+        await drive_frames(60, "recovery")
         finish_scenario()
 
     for target_speed in [8.0, 20.0, 35.0]:
@@ -342,7 +334,7 @@ func run_scenarios(selected: PackedStringArray) -> void:
 
 
 func _run() -> void:
-    for action in [&"accelerate", &"brake", &"slide", &"steer_left", &"steer_right"]:
+    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
         if not InputMap.has_action(action):
             InputMap.add_action(action)
     var output_path: String = OS.get_environment("TELEMETRY_OUT")

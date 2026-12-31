@@ -19,7 +19,7 @@ var surface_label: Label
 var time_label: Label
 var last_lap_label: Label
 var best_lap_label: Label
-var drift_label: Label
+var air_label: Label
 var controls_label: Label
 var lap: int = 1
 var race_active: bool = false
@@ -341,19 +341,19 @@ func _build_hud() -> void:
     hud_layer.add_child(best_lap_label)
     _set_right_label_layout(best_lap_label, 90.0, 114.0)
 
-    drift_label = Label.new()
-    drift_label.name = "DriftLabel"
-    drift_label.text = "SLIDE!"
-    _style_label(drift_label, 30)
-    drift_label.add_theme_color_override("font_color", Color("ffd95a"))
-    hud_layer.add_child(drift_label)
-    drift_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-    drift_label.offset_left = -120.0
-    drift_label.offset_top = 18.0
-    drift_label.offset_right = 120.0
-    drift_label.offset_bottom = 58.0
-    drift_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    drift_label.visible = false
+    air_label = Label.new()
+    air_label.name = "AirLabel"
+    air_label.text = "AIR!"
+    _style_label(air_label, 30)
+    air_label.add_theme_color_override("font_color", Color("fff3b0"))
+    hud_layer.add_child(air_label)
+    air_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+    air_label.offset_left = -120.0
+    air_label.offset_top = 18.0
+    air_label.offset_right = 120.0
+    air_label.offset_bottom = 58.0
+    air_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    air_label.visible = false
 
     controls_label = Label.new()
     controls_label.name = "ControlsHint"
@@ -374,17 +374,15 @@ func _update_controls_hint() -> void:
     var accelerate_primary: String = control_bindings.get_key_name(control_bindings.get_key("accelerate", 0))
     var accelerate_alternative: String = control_bindings.get_key_name(control_bindings.get_key("accelerate", 1))
     var brake_primary: String = control_bindings.get_key_name(control_bindings.get_key("brake", 0))
-    var brake_alternative: String = control_bindings.get_key_name(control_bindings.get_key("brake", 1))
-    var slide_key: String = control_bindings.get_key_name(control_bindings.get_key("slide", 0))
+    var brake_alternative: String = control_bindings.get_key_name(control_bindings.get_key("brake", 2))
     var left_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_left", 0))
     var right_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_right", 0))
     var reset_key: String = control_bindings.get_key_name(control_bindings.get_key("reset", 0))
-    controls_label.text = "%s/%s: Accelerate   |   %s/%s: Brake   |   %s: Slide   |   %s/%s: Steer   |   %s: Restart   |   Esc: Menu" % [
+    controls_label.text = "%s/%s: Accelerate   |   %s/%s: Brake   |   %s/%s: Steer   |   %s: Restart   |   Esc: Menu" % [
         accelerate_primary,
         accelerate_alternative,
         brake_primary,
         brake_alternative,
-        slide_key,
         left_key,
         right_key,
         reset_key,
@@ -448,11 +446,9 @@ func _update_hud() -> void:
         last_lap_label.text = "" if handling_lab else "Last " + _optional_time(last_lap_time)
     if best_lap_label != null and best_times != null:
         best_lap_label.text = "" if handling_lab else "Best " + _optional_time(best_times.get_best_time(current_track_type))
-    if drift_label != null and car != null:
+    if air_label != null and car != null:
         var airborne: bool = car.is_airborne() and car.get_air_time() > 0.05
-        drift_label.visible = airborne or car.is_drifting()
-        drift_label.text = "AIR!" if airborne else "SLIDE!"
-        drift_label.add_theme_color_override("font_color", Color("fff3b0") if airborne else Color("ffd95a"))
+        air_label.visible = airborne
 
 
 func _optional_time(seconds: float) -> String:
@@ -478,5 +474,5 @@ func _bind_keys(action: StringName, keys: Array) -> void:
 
 
 func _release_driving_inputs() -> void:
-    for action in [&"accelerate", &"brake", &"slide", &"steer_left", &"steer_right"]:
+    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
         Input.action_release(action)

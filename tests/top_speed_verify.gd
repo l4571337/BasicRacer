@@ -53,7 +53,7 @@ func measure(style: int) -> float:
 
 
 func _run() -> void:
-    for action in [&"accelerate", &"brake", &"slide", &"steer_left", &"steer_right"]:
+    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
         if not InputMap.has_action(action):
             InputMap.add_action(action)
     var speeds: Array[float] = []

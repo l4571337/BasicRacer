@@ -16,7 +16,6 @@ var collision_frames: int = 0
 var hard_contact_frames: int = 0
 var anomaly_prints: int = 0
 var record_samples: bool = true
-var service_brake_violations: int = 0
 
 
 func _initialize() -> void:
@@ -24,7 +23,7 @@ func _initialize() -> void:
 
 
 func release_inputs() -> void:
-    for action in [&"accelerate", &"brake", &"slide", &"steer_left", &"steer_right"]:
+    for action in [&"accelerate", &"brake", &"steer_left", &"steer_right"]:
         Input.action_release(action)
 
 
@@ -51,7 +50,6 @@ func begin_label(label: String) -> void:
     airborne_frames = 0
     collision_frames = 0
     hard_contact_frames = 0
-    service_brake_violations = 0
     anomaly_prints = 0
     print("TELEMETRY_BEGIN ", current_label)
 
@@ -93,8 +91,6 @@ func record_telemetry(frame: int, telemetry: Dictionary) -> void:
         "steering": car._steering,
         "throttle": Input.get_axis(&"brake", &"accelerate"),
         "brake_pressed": Input.is_action_pressed(&"brake"),
-        "slide_pressed": Input.is_action_pressed(&"slide"),
-        "handbrake": car._handbrake,
         "grounded": car._grounded,
         "on_floor": car.is_on_floor(),
         "air_time": car.get_air_time(),
@@ -107,9 +103,6 @@ func record_telemetry(frame: int, telemetry: Dictionary) -> void:
         "lateral_acceleration": car._lateral_acceleration,
         "collisions": collisions,
     }
-    if Input.is_action_pressed(&"brake") and not Input.is_action_pressed(&"accelerate") \
-        and not Input.is_action_pressed(&"slide") and car._handbrake:
-        service_brake_violations += 1
     if record_samples:
         telemetry_file.store_line(JSON.stringify(sample))
     maximum_horizontal_speed = maxf(maximum_horizontal_speed, horizontal_speed)
@@ -266,9 +259,6 @@ func drive_lap(track_type: int, car_style: int) -> bool:
             if recovery_count > 0:
                 okay = false
                 failures.append(current_label + " required recoveries " + str(recovery_count))
-            if service_brake_violations > 0:
-                okay = false
-                failures.append(current_label + " service brake activated slide " + str(service_brake_violations))
             var speed_limit: float = game.car.max_speed * 1.10 + 0.5
             if maximum_horizontal_speed > speed_limit:
                 okay = false

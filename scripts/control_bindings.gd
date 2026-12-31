@@ -1,12 +1,11 @@
 class_name ControlBindings
 extends RefCounted
 
-const ACTIONS: Array[String] = ["accelerate", "brake", "slide", "steer_left", "steer_right", "reset", "menu"]
-const EDITABLE_ACTIONS: Array[String] = ["accelerate", "brake", "slide", "steer_left", "steer_right", "reset"]
+const ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset", "menu"]
+const EDITABLE_ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset"]
 const DEFAULT_KEYS: Dictionary = {
     "accelerate": [KEY_W, KEY_UP],
-    "brake": [KEY_S, KEY_DOWN],
-    "slide": [KEY_SPACE],
+    "brake": [KEY_S, KEY_DOWN, KEY_SPACE],
     "steer_left": [KEY_A, KEY_LEFT],
     "steer_right": [KEY_D, KEY_RIGHT],
     "reset": [KEY_R],
@@ -15,7 +14,6 @@ const DEFAULT_KEYS: Dictionary = {
 const ACTION_LABELS: Dictionary = {
     "accelerate": "Accelerate",
     "brake": "Brake / reverse",
-    "slide": "Slide",
     "steer_left": "Steer left",
     "steer_right": "Steer right",
     "reset": "Restart race",
@@ -105,40 +103,19 @@ func load_from_disk() -> void:
 
     var candidate: Dictionary = DEFAULT_KEYS.duplicate(true)
     var stored_brake: Variant = config.get_value("bindings", "brake", [])
-    if not config.has_section_key("bindings", "slide") and stored_brake is Array and stored_brake.size() == 3:
-        # Legacy brake slot three was the slide key. Preserve customized keys
-        # while splitting service braking from the dedicated slide action.
-        var legacy_keys: Array = []
-        for value in stored_brake:
-            if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
-                legacy_keys.clear()
-                break
-            var key: int = int(value)
-            if not is_valid_key(key):
-                legacy_keys.clear()
-                break
-            legacy_keys.append(key)
-        if legacy_keys.size() == 3:
-            candidate["brake"] = [legacy_keys[0], legacy_keys[1]]
-            candidate["slide"] = [legacy_keys[2]]
+    var stored_slide: Variant = config.get_value("bindings", "slide", [])
+    if config.has_section_key("bindings", "slide"):
+        # The removed Slide action used two brake keys plus one Slide key.
+        # Preserve those customized keys as three ordinary brake/reverse keys.
+        var previous_brake: Array = _validated_keys(stored_brake, 2)
+        var previous_slide: Array = _validated_keys(stored_slide, 1)
+        if previous_brake.size() == 2 and previous_slide.size() == 1:
+            candidate["brake"] = previous_brake + previous_slide
 
     for action in EDITABLE_ACTIONS:
-        var stored: Variant = config.get_value("bindings", action, [])
-        if not stored is Array:
-            continue
         var expected: Array = candidate[action]
-        if stored.size() != expected.size():
-            continue
-        var valid_keys: Array = []
-        for value in stored:
-            if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
-                valid_keys.clear()
-                break
-            var key: int = int(value)
-            if not is_valid_key(key):
-                valid_keys.clear()
-                break
-            valid_keys.append(key)
+        var stored: Variant = config.get_value("bindings", action, [])
+        var valid_keys: Array = _validated_keys(stored, expected.size())
         if valid_keys.size() == expected.size():
             candidate[action] = valid_keys
 
@@ -146,6 +123,20 @@ func load_from_disk() -> void:
         reset_defaults()
         return
     _keys = candidate
+
+
+func _validated_keys(value: Variant, expected_size: int) -> Array:
+    if not value is Array or value.size() != expected_size:
+        return []
+    var keys: Array = []
+    for item in value:
+        if typeof(item) != TYPE_INT and typeof(item) != TYPE_FLOAT:
+            return []
+        var key: int = int(item)
+        if not is_valid_key(key):
+            return []
+        keys.append(key)
+    return keys
 
 
 func _has_conflicts(bindings: Dictionary) -> bool:
