@@ -1,6 +1,7 @@
-"""Create the original Basic Racer car and driver models with Blender.
+"""Create the original Basic Racer race car and shared Blender modeling helpers.
 
-Run from the repository root:
+The detailed CC0-based drivers are built separately by build_detailed_driver.py;
+this script intentionally does not overwrite them. Run from the repository root:
     flatpak run --filesystem="$PWD" org.blender.Blender \
         --background --factory-startup --python-exit-code 1 \
         --python tools/create_models.py
@@ -920,13 +921,7 @@ def main():
     if args.preview_dir:
         render_preview(car, "car", args.preview_dir)
 
-    for female, filename in ((False, "driver_male.glb"), (True, "driver_female.glb")):
-        avatar = build_avatar(female)
-        export_model(avatar, filename)
-        if args.preview_dir:
-            render_preview(avatar, "avatar", args.preview_dir)
-
-    print("ALL_RACER_MODELS_CREATED")
+    print("RACE_CAR_MODEL_CREATED")
 
 
 if __name__ == "__main__":

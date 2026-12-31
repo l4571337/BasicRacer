@@ -1,4 +1,6 @@
 .godot/
 build/
+__pycache__/
+*.py[cod]
 *.tmp
 export_credentials.cfg
