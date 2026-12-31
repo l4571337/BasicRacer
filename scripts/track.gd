@@ -10,11 +10,18 @@ const GROUND_Y: float = -1.0
 const BARRIER_OFFSET: float = 0.65
 const BARRIER_COLLISION_OFFSET: float = 0.25
 const BARRIER_COLLISION_HEIGHT: float = 2.2
+const JUMP_COLLISION_HEIGHT: float = 5.0
+const JUMP_RUNOUT_LENGTH: float = 45.0
+const RALLY_JUMP_DEFINITIONS = [
+    {"start": 0.405, "length": 7.0, "height": 0.95},
+    {"start": 0.565, "length": 7.0, "height": 0.95},
+]
 
 var track_type: int = TrackType.ALPINE
 var track_width: float = 11.0
 var loose_surface: bool = false
 var _centers: PackedVector3Array = PackedVector3Array()
+var _jump_zones: Array[Dictionary] = []
 
 
 static func get_track_name(type: int) -> String:
@@ -44,9 +51,11 @@ static func is_offroad(type: int) -> bool:
 func _ready() -> void:
     _configure_surface()
     _build_center_points()
+    _configure_jumps()
     _build_track_meshes()
     _build_embankments()
     _build_guardrails()
+    _build_jumps()
 
 
 func center_at(progress: float) -> Vector3:
@@ -159,6 +168,156 @@ func _configure_surface() -> void:
         _:
             track_width = 11.0
             loose_surface = false
+
+
+func _configure_jumps() -> void:
+    _jump_zones.clear()
+    if track_type != TrackType.RALLY:
+        return
+    var track_length: float = get_length()
+    for definition in RALLY_JUMP_DEFINITIONS:
+        var start: float = float(definition["start"])
+        var ramp_length: float = float(definition["length"])
+        var lip: float = start + ramp_length / track_length
+        _jump_zones.append({
+            "start": start,
+            "lip": lip,
+            "length": ramp_length,
+            "height": float(definition["height"]),
+            "width": track_width * 0.86,
+            "clearance_start": maxf(0.0, start - 5.0 / track_length),
+            "runout_end": lip + JUMP_RUNOUT_LENGTH / track_length,
+        })
+
+
+func get_jump_zones() -> Array[Dictionary]:
+    return _jump_zones.duplicate(true)
+
+
+func _collision_height_at(progress: float) -> float:
+    for zone in _jump_zones:
+        if progress >= float(zone["clearance_start"]) and progress <= float(zone["runout_end"]):
+            return JUMP_COLLISION_HEIGHT
+    return BARRIER_COLLISION_HEIGHT
+
+
+func _build_jumps() -> void:
+    if _jump_zones.is_empty():
+        return
+    var top_material: StandardMaterial3D = _make_material(Color("a77b50"), 0.96)
+    var side_material: StandardMaterial3D = _make_material(Color("4c382b"), 0.98)
+    var lip_material: StandardMaterial3D = _make_material(Color("f2c14e"), 0.86)
+    var stripe_material: StandardMaterial3D = _make_material(Color("d8c49a"), 0.90)
+    for zone in _jump_zones:
+        _build_jump(zone, top_material, side_material, lip_material, stripe_material)
+
+
+func _build_jump(
+    zone: Dictionary,
+    top_material: Material,
+    side_material: Material,
+    lip_material: Material,
+    stripe_material: Material
+) -> void:
+    var steps: int = 10
+    var start: float = float(zone["start"])
+    var lip: float = float(zone["lip"])
+    var ramp_length: float = float(zone["length"])
+    var height: float = float(zone["height"])
+    var width: float = float(zone["width"])
+    var vertices: PackedVector3Array = PackedVector3Array()
+    var normals: PackedVector3Array = PackedVector3Array()
+    var indices: PackedInt32Array = PackedInt32Array()
+    var top_indices: PackedInt32Array = PackedInt32Array()
+    var side_indices: PackedInt32Array = PackedInt32Array()
+
+    for step in range(steps + 1):
+        var fraction: float = float(step) / float(steps)
+        var progress: float = lerpf(start, lip, fraction)
+        var surface_normal: Vector3 = surface_normal_at(progress)
+        var center: Vector3 = center_at(progress) + surface_normal * 0.035
+        var lateral: Vector3 = normal_at(progress)
+        var bottom_left: Vector3 = center - lateral * width * 0.5
+        var bottom_right: Vector3 = center + lateral * width * 0.5
+        var top_offset: Vector3 = surface_normal * height * fraction
+        vertices.append(bottom_left)
+        vertices.append(bottom_right)
+        vertices.append(bottom_left + top_offset)
+        vertices.append(bottom_right + top_offset)
+        var ramp_normal: Vector3 = (surface_normal - tangent_at(progress) * height / ramp_length).normalized()
+        for side in range(4):
+            normals.append(ramp_normal)
+
+    for step in range(steps):
+        var current: int = step * 4
+        var next: int = (step + 1) * 4
+        var top_faces: PackedInt32Array = PackedInt32Array([
+            current + 2, next + 2, current + 3,
+            current + 3, next + 2, next + 3,
+        ])
+        var side_faces: PackedInt32Array = PackedInt32Array([
+            current, current + 1, next,
+            current + 1, next + 1, next,
+            current, next, current + 2,
+            current + 2, next, next + 2,
+            current + 1, current + 3, next + 1,
+            current + 3, next + 3, next + 1,
+        ])
+        top_indices.append_array(top_faces)
+        side_indices.append_array(side_faces)
+        indices.append_array(top_faces)
+        indices.append_array(side_faces)
+    var last: int = steps * 4
+    var lip_faces: PackedInt32Array = PackedInt32Array([
+        last, last + 2, last + 1,
+        last + 1, last + 2, last + 3,
+    ])
+    side_indices.append_array(lip_faces)
+    indices.append_array(lip_faces)
+
+    var suffix: String = str(int(start * 1000.0))
+    _add_mesh(vertices, normals, top_indices, top_material, "RallyJumpTop_" + suffix)
+    _add_mesh(vertices, normals, side_indices, side_material, "RallyJumpSides_" + suffix)
+    _add_collision(vertices, indices, "RallyJumpCollision_" + suffix)
+
+    var lip_transform: Transform3D = get_transform_at(lip)
+    var lip_position: Vector3 = center_at(lip) + surface_normal_at(lip) * (height + 0.075)
+    _add_jump_stripe(
+        "RallyJumpLip_" + suffix, Vector3(width, 0.10, 0.42),
+        lip_transform.basis, lip_position, lip_material
+    )
+    for fraction in [0.33, 0.66]:
+        var progress: float = lerpf(start, lip, fraction)
+        var surface_normal: Vector3 = surface_normal_at(progress)
+        var tangent: Vector3 = tangent_at(progress)
+        var ramp_normal: Vector3 = (surface_normal - tangent * height / ramp_length).normalized()
+        var ramp_forward: Vector3 = (tangent - ramp_normal * tangent.dot(ramp_normal)).normalized()
+        var backward: Vector3 = -ramp_forward
+        var right: Vector3 = ramp_normal.cross(backward).normalized()
+        var up: Vector3 = backward.cross(right).normalized()
+        var stripe_position: Vector3 = center_at(progress) + surface_normal * (height * fraction + 0.045)
+        _add_jump_stripe(
+            "RallyJumpStripe_" + suffix + "_" + str(fraction), Vector3(width * 0.92, 0.035, 0.30),
+            Basis(right, up, backward), stripe_position, stripe_material
+        )
+
+
+func _add_jump_stripe(
+    stripe_name: String,
+    size: Vector3,
+    stripe_basis: Basis,
+    stripe_position: Vector3,
+    material: Material
+) -> void:
+    var stripe: MeshInstance3D = MeshInstance3D.new()
+    stripe.name = stripe_name
+    var box: BoxMesh = BoxMesh.new()
+    box.size = size
+    stripe.mesh = box
+    stripe.material_override = material
+    stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    stripe.transform = Transform3D(stripe_basis, stripe_position)
+    add_child(stripe)
 
 
 func _build_center_points() -> void:
@@ -300,7 +459,8 @@ func _build_guardrails() -> void:
             side,
             BARRIER_COLLISION_OFFSET,
             -0.35,
-            BARRIER_COLLISION_HEIGHT
+            BARRIER_COLLISION_HEIGHT,
+            true
         )
         var collision_name: String = "GuardrailCollisionLeft" if side < 0.0 else "GuardrailCollisionRight"
         _add_collision(collision.vertices, collision.indices, collision_name)
@@ -318,7 +478,13 @@ func _build_guardrails() -> void:
     _add_guardrail_posts(post_transforms, rail_material)
 
 
-func _make_barrier_strip(side: float, offset: float, bottom_height: float, top_height: float) -> Dictionary:
+func _make_barrier_strip(
+    side: float,
+    offset: float,
+    bottom_height: float,
+    top_height: float,
+    jump_clearance: bool = false
+) -> Dictionary:
     var vertices: PackedVector3Array = PackedVector3Array()
     var normals: PackedVector3Array = PackedVector3Array()
     var indices: PackedInt32Array = PackedInt32Array()
@@ -330,8 +496,9 @@ func _make_barrier_strip(side: float, offset: float, bottom_height: float, top_h
         var tangent: Vector3 = tangent_at(progress)
         var edge: Vector3 = center_at(progress) + lateral * (track_width * 0.5 + offset)
         var inward: Vector3 = tangent.cross(surface_normal).normalized() * side
+        var upper_height: float = _collision_height_at(progress) if jump_clearance else top_height
         vertices.append(edge + surface_normal * bottom_height)
-        vertices.append(edge + surface_normal * top_height)
+        vertices.append(edge + surface_normal * upper_height)
         normals.append(inward)
         normals.append(inward)
 

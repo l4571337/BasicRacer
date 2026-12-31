@@ -2,14 +2,17 @@ class_name TrackMenu
 extends CanvasLayer
 
 signal track_selected(track_type: int)
+signal car_selected(car_style: int)
 signal avatar_selected(avatar_type: int)
 signal controls_changed
 
 var best_times: BestTimes
 var control_bindings: ControlBindings
 var selected_avatar: int = PlayerAvatar.Type.MALE
+var selected_car_style: int = CarCatalog.DEFAULT_STYLE
 var _first_button: Button
 var _avatar_buttons: Array[Button] = []
+var _car_buttons: Array[Button] = []
 var _time_labels: Dictionary = {}
 var _race_center: CenterContainer
 var _controls_center: CenterContainer
@@ -31,6 +34,7 @@ func _ready() -> void:
 
 func open_menu() -> void:
     _show_race_page()
+    _update_car_buttons()
     refresh_best_times()
     visible = true
     if _first_button != null:
@@ -84,6 +88,14 @@ func _input(event: InputEvent) -> void:
             get_viewport().set_input_as_handled()
         return
 
+    if event.physical_keycode == KEY_Z or event.physical_keycode == KEY_C:
+        var direction: int = -1 if event.physical_keycode == KEY_Z else 1
+        var index: int = CarCatalog.index_for_style(selected_car_style)
+        index = (index + direction + CarCatalog.COUNT) % CarCatalog.COUNT
+        _select_car(CarCatalog.style_for_index(index))
+        get_viewport().set_input_as_handled()
+        return
+
     if event.physical_keycode == KEY_Q or event.physical_keycode == KEY_E:
         var direction: int = -1 if event.physical_keycode == KEY_Q else 1
         _select_avatar((selected_avatar + direction + 2) % 2)
@@ -106,6 +118,30 @@ func _input(event: InputEvent) -> void:
 
 func _select_track(track_type: int) -> void:
     track_selected.emit(track_type)
+
+
+func _select_car(car_style: int) -> void:
+    if not CarCatalog.is_kayque_style(car_style):
+        return
+    selected_car_style = car_style
+    _update_car_buttons()
+    car_selected.emit(car_style)
+
+
+func _update_car_buttons() -> void:
+    for index in range(_car_buttons.size()):
+        var style: int = CarCatalog.style_for_index(index)
+        var button: Button = _car_buttons[index]
+        var selected: bool = style == selected_car_style
+        var background: Color = Color("356383") if selected else Color("274156")
+        var border: Color = Color("ffd95a") if selected else Color("5f7d92")
+        var border_width: int = 3 if selected else 2
+        button.add_theme_stylebox_override("normal", _car_button_style(background, border, border_width))
+        button.add_theme_stylebox_override("hover", _car_button_style(Color("356383"), Color("ffd95a") if selected else Color("6fa5c8"), border_width))
+        button.add_theme_stylebox_override("pressed", _car_button_style(Color("1d3448"), border, border_width))
+        button.add_theme_stylebox_override("focus", _car_button_style(background, Color("ffd95a") if selected else Color("a9d7f2"), border_width))
+    if not _car_buttons.is_empty():
+        _first_button = _car_buttons[CarCatalog.index_for_style(selected_car_style)]
 
 
 func _select_avatar(avatar_type: int) -> void:
@@ -161,12 +197,12 @@ func _build_menu() -> void:
     panel_style.border_color = Color("5f7d92")
     panel_style.set_border_width_all(2)
     panel_style.set_corner_radius_all(12)
-    panel_style.set_content_margin_all(24.0)
+    panel_style.set_content_margin_all(14.0)
     panel.add_theme_stylebox_override("panel", panel_style)
     _race_center.add_child(panel)
 
     var columns: VBoxContainer = VBoxContainer.new()
-    columns.add_theme_constant_override("separation", 10)
+    columns.add_theme_constant_override("separation", 6)
     panel.add_child(columns)
 
     var title_row: HBoxContainer = HBoxContainer.new()
@@ -193,7 +229,7 @@ func _build_menu() -> void:
     for avatar_type in range(2):
         var avatar_button: Button = Button.new()
         avatar_button.name = "MaleAvatarButton" if avatar_type == PlayerAvatar.Type.MALE else "FemaleAvatarButton"
-        avatar_button.custom_minimum_size = Vector2(112.0, 112.0)
+        avatar_button.custom_minimum_size = Vector2(96.0, 96.0)
         avatar_button.add_theme_stylebox_override("hover", _avatar_button_style(Color("356383"), Color("6fa5c8")))
         avatar_button.add_theme_stylebox_override("pressed", _avatar_button_style(Color("1d3448"), Color("6fa5c8")))
         avatar_button.add_theme_stylebox_override("focus", _avatar_button_style(Color("356383"), Color("a9d7f2"), 3))
@@ -205,9 +241,40 @@ func _build_menu() -> void:
         portrait.avatar_type = avatar_type
         avatar_button.add_child(portrait)
         portrait.position = Vector2(6.0, 6.0)
-        portrait.size = Vector2(100.0, 100.0)
+        portrait.size = Vector2(84.0, 84.0)
 
     _update_avatar_buttons()
+    _add_label(columns, "Choose a car", 21, Color("b9cbd8"))
+
+    var car_columns: HBoxContainer = HBoxContainer.new()
+    car_columns.add_theme_constant_override("separation", 18)
+    columns.add_child(car_columns)
+
+    for index in range(CarCatalog.COUNT):
+        var car_style: int = CarCatalog.style_for_index(index)
+        var definition: Dictionary = CarCatalog.get_definition(car_style)
+        var card: VBoxContainer = VBoxContainer.new()
+        card.custom_minimum_size = Vector2(280.0, 0.0)
+        card.add_theme_constant_override("separation", 6)
+        car_columns.add_child(card)
+
+        var button: Button = Button.new()
+        button.name = "CarButton_" + str(definition.get("id", index))
+        button.text = "%d. %s  |  %s" % [index + 1, str(definition.get("name", "")), str(definition.get("drive", ""))]
+        button.tooltip_text = str(definition.get("description", ""))
+        button.custom_minimum_size = Vector2(280.0, 44.0)
+        button.add_theme_font_size_override("font_size", 18)
+        button.add_theme_color_override("font_color", Color.WHITE)
+        button.add_theme_color_override("font_hover_color", Color.WHITE)
+        button.add_theme_color_override("font_focus_color", Color.WHITE)
+        button.pressed.connect(_select_car.bind(car_style))
+        card.add_child(button)
+        _car_buttons.append(button)
+        if car_style == selected_car_style:
+            _first_button = button
+        _add_label(card, str(definition.get("behavior", "")), 14, Color("b9cbd8"))
+
+    _update_car_buttons()
     _add_label(columns, "Choose a track", 21, Color("b9cbd8"))
 
     var track_columns: HBoxContainer = HBoxContainer.new()
@@ -222,7 +289,7 @@ func _build_menu() -> void:
 
         var button: Button = Button.new()
         button.text = "%d. %s" % [track_type + 1, RaceTrack.get_track_name(track_type)]
-        button.custom_minimum_size = Vector2(280.0, 50.0)
+        button.custom_minimum_size = Vector2(280.0, 46.0)
         button.add_theme_font_size_override("font_size", 22)
         button.add_theme_color_override("font_color", Color.WHITE)
         button.add_theme_color_override("font_hover_color", Color.WHITE)
@@ -234,20 +301,17 @@ func _build_menu() -> void:
         button.pressed.connect(_select_track.bind(track_type))
         card.add_child(button)
 
-        if track_type == RaceTrack.TrackType.ALPINE:
-            _first_button = button
-
         _add_label(card, RaceTrack.get_track_description(track_type), 15, Color("b9cbd8"))
         _add_label(card, "Best times", 18, Color.WHITE)
 
         var labels: Array[Label] = []
         for rank in range(BestTimes.MAX_TIMES):
             var label: Label = _add_label(card, "", 16, Color("d5e2eb"))
-            label.custom_minimum_size = Vector2(0.0, 22.0)
+            label.custom_minimum_size = Vector2(0.0, 20.0)
             labels.append(label)
         _time_labels[track_type] = labels
 
-    _add_label(columns, "Q / E: driver    |    1-3: quick select    |    Enter: choose", 16, Color("d5e2eb"))
+    _add_label(columns, "Z / C: car    |    Q / E: driver    |    1-3: quick start    |    Enter: choose", 15, Color("d5e2eb"))
     _add_label(columns, "Esc during a race returns to this menu", 16, Color("d5e2eb"))
     refresh_best_times()
 
@@ -441,12 +505,18 @@ func _style_menu_button(button: Button, font_size: int) -> void:
     button.add_theme_stylebox_override("focus", _button_style(Color("356383"), Color("a9d7f2")))
 
 
+func _car_button_style(background: Color, border: Color, border_width: int = 2) -> StyleBoxFlat:
+    var style: StyleBoxFlat = _button_style(background, border)
+    style.set_border_width_all(border_width)
+    return style
+
+
 func _avatar_button_style(background: Color, border: Color, border_width: int = 2) -> StyleBoxFlat:
     var style: StyleBoxFlat = StyleBoxFlat.new()
     style.bg_color = background
     style.border_color = border
     style.set_border_width_all(border_width)
-    style.set_corner_radius_all(56)
+    style.set_corner_radius_all(48)
     style.set_content_margin_all(4.0)
     return style
 

@@ -22,6 +22,7 @@ var controls_label: Label
 var lap: int = 1
 var race_active: bool = false
 var current_track_type: int = RaceTrack.TrackType.ALPINE
+var current_car_style: int = CarCatalog.DEFAULT_STYLE
 var race_time: float = 0.0
 var last_lap_time: float = 0.0
 
@@ -44,6 +45,7 @@ func _ready() -> void:
     add_child(track)
 
     car = RacerCar.new()
+    car.car_style = current_car_style
     car.track = track
     add_child(car)
 
@@ -53,7 +55,9 @@ func _ready() -> void:
     menu = TrackMenu.new()
     menu.best_times = best_times
     menu.control_bindings = control_bindings
+    menu.selected_car_style = current_car_style
     menu.track_selected.connect(start_race)
+    menu.car_selected.connect(_on_car_selected)
     menu.avatar_selected.connect(_on_avatar_selected)
     menu.controls_changed.connect(_on_controls_changed)
     add_child(menu)
@@ -95,6 +99,12 @@ func _on_avatar_selected(avatar_type: int) -> void:
     car.set_avatar(avatar_type)
 
 
+func _on_car_selected(car_style: int) -> void:
+    current_car_style = car_style
+    car.set_car_style(car_style)
+    _update_hud()
+
+
 func start_race(track_type: int) -> void:
     car.set_physics_process(false)
     _release_driving_inputs()
@@ -103,6 +113,8 @@ func start_race(track_type: int) -> void:
 
     if track == null or track.track_type != track_type:
         _replace_track(track_type)
+    if car.car_style != current_car_style:
+        car.set_car_style(current_car_style)
 
     restart_race()
     race_active = true
@@ -129,7 +141,6 @@ func _replace_track(track_type: int) -> void:
     track.track_type = track_type
     add_child(track)
     car.track = track
-    car.set_car_style(RacerCar.CarStyle.RALLY if RaceTrack.is_offroad(track_type) else RacerCar.CarStyle.RACE)
     _apply_track_style(track_type)
 
 
@@ -338,7 +349,7 @@ func _update_controls_hint() -> void:
     var left_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_left", 0))
     var right_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_right", 0))
     var reset_key: String = control_bindings.get_key_name(control_bindings.get_key("reset", 0))
-    controls_label.text = "%s/%s: Accelerate    |    %s/%s: Brake    |    %s/%s: Steer    |    %s+%s: Drift    |    %s: Restart    |    Esc: Tracks" % [
+    controls_label.text = "%s/%s: Accelerate    |    %s/%s: Brake    |    %s/%s: Steer    |    %s+%s: Drift    |    %s: Restart    |    Esc: Menu" % [
         accelerate_primary,
         accelerate_alternative,
         brake_primary,
@@ -393,7 +404,10 @@ func _update_hud() -> void:
     if speed_label != null and car != null:
         speed_label.text = "%d km/h" % roundi(car.get_speed_kmh())
     if track_label != null:
-        track_label.text = RaceTrack.get_track_name(current_track_type)
+        track_label.text = "%s  |  %s" % [
+            RaceTrack.get_track_name(current_track_type),
+            CarCatalog.get_car_name(current_car_style),
+        ]
     if time_label != null:
         time_label.text = "Time " + BestTimes.format_time(race_time)
     if last_lap_label != null:
@@ -401,7 +415,10 @@ func _update_hud() -> void:
     if best_lap_label != null and best_times != null:
         best_lap_label.text = "Best " + _optional_time(best_times.get_best_time(current_track_type))
     if drift_label != null and car != null:
-        drift_label.visible = car.is_drifting()
+        var airborne: bool = car.is_airborne() and car.get_air_time() > 0.05
+        drift_label.visible = airborne or car.is_drifting()
+        drift_label.text = "AIR!" if airborne else "DRIFT!"
+        drift_label.add_theme_color_override("font_color", Color("fff3b0") if airborne else Color("ffd95a"))
 
 
 func _optional_time(seconds: float) -> String:
