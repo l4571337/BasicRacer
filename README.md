@@ -19,11 +19,20 @@ The layouts are designed for laps of roughly one minute, depending on driving st
 
 Slope-aware handling preserves momentum on hills and lets gravity assist downhill acceleration instead of artificially slowing the car.
 
-Use the mouse, arrow keys and **Enter**, press **Z** / **C** to cycle cars, or press **1**, **2**, **3**, or **4** for quick track/arena selection with the current car.
+In Racing Mode, use the mouse, arrow keys and **Enter**, press **Z** / **C** to cycle cars, or press **1**, **2**, **3**, or **4** for quick track/arena selection with the current car.
+
+## Mode selection and story sample
+
+Startup opens a **mode-selection menu** with two choices:
+
+- **Story Mode** plays a five-line visual-novel sample starring Mina, the waitress. Her live 3D model appears in an illustrated garage, on the Alpine mountain road, and at the start gate. **Enter** advances the dialogue and can be remapped under **Controls**. Completing the sample presents an Alpine Ring reward with **Race Alpine Ring** and **Replay story** buttons. The completed reward is retained for the current game session; story navigation never writes a lap record.
+- **Racing Mode** opens the existing car/track menu. All three race tracks and the Handling Lab remain available without a story unlock. A **Modes** button returns to mode selection.
+
+**Esc** leaves the visual novel for the mode menu. During a race, **Esc** still returns to the racing car/track menu.
 
 ## Waitress driver
 
-The waitress is the only driver offered; there is no male option or driver-cycling key. The start menu contains a live 3D visualization of the dedicated standing `driver_female_menu.glb`, with independent studio lighting, a camera, a pedestal, and a gentle side-to-side turntable. The preview pauses while the menu is closed or the controls page is open. Every car uses the separate seated `driver_female.glb`, with a sculpted anime face, preserved dark-purple hair, gold eyes, clips/star accessories, gloves, full blue/gold racing sleeves, and a seated pose. The standing variant preserves the approved fitted outfit and full-resolution PBR/normal textures. She is explicitly an adult (**21+**) and the game keeps the presentation non-explicit. Exact sources, modifications, and license terms are documented in [`assets/models/LICENSES.md`](assets/models/LICENSES.md).
+The waitress is the only driver offered; there is no male option or driver-cycling key. The racing menu contains a live 3D visualization of the dedicated standing `driver_female_menu.glb`, with independent studio lighting, a camera, a pedestal, and a gentle side-to-side turntable. Story Mode reuses the same standing model against its illustrated scenes. Each preview pauses while its page is closed or the controls page is open. Every car uses the separate seated `driver_female.glb`, with a sculpted anime face, preserved dark-purple hair, gold eyes, clips/star accessories, gloves, full blue/gold racing sleeves, and a seated pose. The standing variant preserves the approved fitted outfit and full-resolution PBR/normal textures. She is explicitly an adult (**21+**) and the game keeps the presentation non-explicit. Exact sources, modifications, and license terms are documented in [`assets/models/LICENSES.md`](assets/models/LICENSES.md).
 
 ## Cars
 
@@ -187,13 +196,14 @@ godot --path .
 - **S**, **Down arrow**, or **Space**: service brake / reverse
 - **A, D** or **Left, Right arrows**: steer
 - **R**: restart the race
-- **Esc**: return to the car/track menu
+- **Enter** (or the assigned **Advance dialogue** key): advance the visual novel or confirm its reward
+- **Esc**: leave the story for the mode menu, or return from a race to the car/track menu
 
 ### Changing controls
 
-Open **Controls** in the start menu to rebind each displayed key slot for acceleration, braking/reverse, steering, and restart. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as the third brake/reverse key.
+Open **Controls** in the mode or racing menu to rebind each displayed key slot for acceleration, braking/reverse, steering, restart, and **Advance dialogue**. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as the third brake/reverse key and **Enter** for dialogue.
 
-Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Configs from the removed Slide version migrate their two brake keys and former Slide key into three ordinary brake/reverse keys; new saves no longer contain a Slide action.
+Changes are applied to the InputMap and the story key hint immediately and are saved in `user://controls.cfg`. Configs from the removed Slide version migrate their two brake keys and former Slide key into three ordinary brake/reverse keys; new saves no longer contain a Slide action. When an older config already uses **Enter**, the new dialogue action selects a free fallback key instead of resetting the existing driving bindings.
 
 Natural banks and the continuous terrain provide containment during low-grip driving and wall impacts without visible guardrails. Pass all three checkpoints and cross the checkered start/finish line to complete a lap.
 
@@ -206,7 +216,7 @@ python3 tests/run_driving_tests.py --mode quick
 python3 tests/run_driving_tests.py --mode full
 ```
 
-The full mode covers 12 laps, 24 ramp cases, flat steering/braking maneuvers, input migration, containment, resets, and the Handling Lab. Tests run sequentially with isolated save data. See [`tests/README.md`](tests/README.md) for handling-preset comparisons and [`docs/driving-validation.md`](docs/driving-validation.md) for measured before/after results.
+The full mode covers mode/story navigation, the visual-novel-to-Alpine flow, 12 laps, 24 ramp cases, flat steering/braking maneuvers, input migration, containment, resets, and the Handling Lab. Tests run sequentially with isolated save data. See [`tests/README.md`](tests/README.md) for handling-preset comparisons and [`docs/driving-validation.md`](docs/driving-validation.md) for measured before/after results.
 
 ## Native Linux build
 

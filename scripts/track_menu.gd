@@ -5,6 +5,8 @@ signal track_selected(track_type: int)
 signal car_selected(car_style: int)
 signal controls_changed
 
+enum MenuPage { MODE, RACE, CONTROLS, STORY }
+
 var best_times: BestTimes
 var control_bindings: ControlBindings
 var selected_car_style: int = CarCatalog.DEFAULT_STYLE
@@ -12,8 +14,13 @@ var _first_button: Button
 var _driver_preview: DriverPreview
 var _car_buttons: Array[Button] = []
 var _time_labels: Dictionary = {}
+var _mode_page: ModeMenu
+var _story_page: StoryMode
 var _race_center: CenterContainer
 var _controls_center: CenterContainer
+var _active_page: int = MenuPage.MODE
+var _controls_return_page: int = MenuPage.MODE
+var _mode_select_button: Button
 var _binding_buttons: Dictionary = {}
 var _binding_status: Label
 var _back_controls_button: Button
@@ -28,28 +35,84 @@ func _ready() -> void:
         control_bindings.load_from_disk()
     _build_menu()
     visible = false
+    _show_mode_page()
     _driver_preview.set_preview_active(false)
+    _story_page.close_story()
+
+
+func open_mode_menu() -> void:
+    visible = true
+    _show_mode_page()
 
 
 func open_menu() -> void:
-    _show_race_page()
     _update_car_buttons()
     refresh_best_times()
     visible = true
-    _driver_preview.set_preview_active(true)
-    if _first_button != null:
-        _first_button.grab_focus()
+    _show_race_page()
+
+
+func open_story() -> void:
+    visible = true
+    _show_story_page()
 
 
 func close_menu() -> void:
     _cancel_rebinding()
     _driver_preview.set_preview_active(false)
+    if _story_page != null:
+        _story_page.close_story()
     visible = false
+    get_viewport().gui_release_focus()
+
+
+func _hide_pages() -> void:
+    if _mode_page != null:
+        _mode_page.visible = false
+    if _race_center != null:
+        _race_center.visible = false
+    if _controls_center != null:
+        _controls_center.visible = false
+    if _story_page != null:
+        _story_page.visible = false
+        _story_page.close_story()
+
+
+func _show_mode_page() -> void:
+    _cancel_rebinding()
+    _hide_pages()
+    _active_page = MenuPage.MODE
+    _mode_page.visible = true
+    _driver_preview.set_preview_active(false)
+    if visible:
+        _mode_page.focus_default()
+
+
+func _show_race_page() -> void:
+    _cancel_rebinding()
+    _hide_pages()
+    _active_page = MenuPage.RACE
+    _race_center.visible = true
+    _driver_preview.set_preview_active(visible)
+    if visible and _first_button != null:
+        _first_button.grab_focus()
+
+
+func _show_story_page() -> void:
+    _cancel_rebinding()
+    _hide_pages()
+    _active_page = MenuPage.STORY
+    _story_page.visible = true
+    _driver_preview.set_preview_active(false)
+    _story_page.open_story()
 
 
 func _show_controls_page() -> void:
+    if _active_page == MenuPage.MODE or _active_page == MenuPage.RACE:
+        _controls_return_page = _active_page
     _cancel_rebinding()
-    _race_center.visible = false
+    _hide_pages()
+    _active_page = MenuPage.CONTROLS
     _driver_preview.set_preview_active(false)
     if _controls_center == null:
         _build_controls_page()
@@ -57,18 +120,19 @@ func _show_controls_page() -> void:
     _refresh_binding_buttons()
     _binding_status.text = "Click a key button, then press its replacement."
     if _back_controls_button != null:
+        _back_controls_button.text = "Back to modes" if _controls_return_page == MenuPage.MODE else "Back to tracks"
         _back_controls_button.grab_focus()
 
 
-func _show_race_page() -> void:
-    _cancel_rebinding()
-    if _controls_center != null:
-        _controls_center.visible = false
-    if _race_center != null:
-        _race_center.visible = true
-    _driver_preview.set_preview_active(visible)
-    if visible and _first_button != null:
-        _first_button.grab_focus()
+func _leave_controls_page() -> void:
+    if _controls_return_page == MenuPage.MODE:
+        _show_mode_page()
+    else:
+        _show_race_page()
+
+
+func _on_story_completed() -> void:
+    _mode_page.set_story_completed(true)
 
 
 func _input(event: InputEvent) -> void:
@@ -85,11 +149,23 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
 
-    if _controls_center != null and _controls_center.visible:
-        if event.physical_keycode == KEY_ESCAPE:
-            _show_race_page()
-            get_viewport().set_input_as_handled()
-        return
+    match _active_page:
+        MenuPage.CONTROLS:
+            if event.physical_keycode == KEY_ESCAPE:
+                _leave_controls_page()
+                get_viewport().set_input_as_handled()
+            return
+        MenuPage.STORY:
+            if event.physical_keycode == KEY_ESCAPE:
+                _show_mode_page()
+                get_viewport().set_input_as_handled()
+                return
+            if event.is_action_pressed(&"advance_dialogue") and not _story_page.should_defer_to_focused_button(event):
+                _story_page.advance()
+                get_viewport().set_input_as_handled()
+            return
+        MenuPage.MODE:
+            return
 
     if event.physical_keycode == KEY_Z or event.physical_keycode == KEY_C:
         var direction: int = -1 if event.physical_keycode == KEY_Z else 1
@@ -168,6 +244,15 @@ func _build_menu() -> void:
     add_child(background)
     background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+    _mode_page = ModeMenu.new()
+    _mode_page.name = "ModePage"
+    add_child(_mode_page)
+    _mode_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _mode_page.story_selected.connect(open_story)
+    _mode_page.racing_selected.connect(open_menu)
+    _mode_page.controls_selected.connect(_show_controls_page)
+    _mode_page.visible = false
+
     _race_center = CenterContainer.new()
     add_child(_race_center)
     _race_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -194,6 +279,13 @@ func _build_menu() -> void:
     title_row.add_child(title_spacer)
     var title_label: Label = _add_label(title_row, "BASIC RACER", 34, Color.WHITE)
     title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _mode_select_button = Button.new()
+    _mode_select_button.name = "ModeSelectButton"
+    _mode_select_button.text = "Modes"
+    _mode_select_button.custom_minimum_size = Vector2(130.0, 40.0)
+    _style_menu_button(_mode_select_button, 18)
+    _mode_select_button.pressed.connect(_show_mode_page)
+    title_row.add_child(_mode_select_button)
     var controls_button: Button = Button.new()
     controls_button.name = "OpenControlsButton"
     controls_button.text = "Controls"
@@ -300,6 +392,17 @@ func _build_menu() -> void:
     _add_label(columns, "Esc during a race returns to this menu", 16, Color("d5e2eb"))
     refresh_best_times()
 
+    _story_page = StoryMode.new()
+    _story_page.name = "StoryPage"
+    _story_page.control_bindings = control_bindings
+    add_child(_story_page)
+    _story_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _story_page.race_requested.connect(_select_track)
+    _story_page.exit_requested.connect(_show_mode_page)
+    _story_page.completed.connect(_on_story_completed)
+    _story_page.visible = false
+    _story_page.close_story()
+
 
 func _build_controls_page() -> void:
     _controls_center = CenterContainer.new()
@@ -383,7 +486,7 @@ func _build_controls_page() -> void:
     _back_controls_button.text = "Back to tracks"
     _back_controls_button.custom_minimum_size = Vector2(220.0, 44.0)
     _style_menu_button(_back_controls_button, 18)
-    _back_controls_button.pressed.connect(_show_race_page)
+    _back_controls_button.pressed.connect(_leave_controls_page)
     button_row.add_child(_back_controls_button)
 
     _add_label(columns, "Changes are saved automatically. Esc always remains menu / back.", 14, Color("b9cbd8"))
@@ -462,6 +565,8 @@ func _refresh_binding_buttons() -> void:
         var background: Color = Color("6b5b2a") if waiting else Color("274156")
         var border: Color = Color("ffd95a") if waiting else Color("274156")
         button.add_theme_stylebox_override("normal", _button_style(background, border))
+    if _story_page != null:
+        _story_page.refresh_controls()
 
 
 func _set_binding_buttons_disabled(disabled: bool) -> void:

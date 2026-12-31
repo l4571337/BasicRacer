@@ -41,6 +41,9 @@ func _run() -> void:
     check(RaceTrack.TRACK_COUNT == 3, "Timed record count changed")
     check(game.menu._time_labels.size() == 3, "Handling Lab polluted best-time tables")
     check(game.menu.find_child("TrackButton_3", true, false) != null, "Handling Lab button is missing")
+    game.show_track_menu()
+    await process_frame
+    await process_frame
     var panel: Control = game.menu.find_child("MenuPanel", true, false) as Control
     if panel != null:
         print("HANDLING_MENU_RECT ", panel.get_global_rect())

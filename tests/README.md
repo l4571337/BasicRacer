@@ -1,11 +1,11 @@
 # Driving test session
 
-The driving tests use Godot's deterministic 60 Hz physics mode and run **sequentially**. Python 3 and Godot 4.8 are required; no Python packages are needed.
+The driving and menu tests use Godot's deterministic 60 Hz mode and run **sequentially**. Python 3 and Godot 4.8 are required; no Python packages are needed.
 
 The game has no handbrake or controlled-slide action. **Space is a normal brake/reverse key**, and the braking tests verify that accelerate+brake behaves exactly like coasting rather than activating a hidden handling mode.
 
 ```bash
-# Fast maneuver, input, top-speed, braking, and Handling Lab checks
+# Fast menu, story, maneuver, input, top-speed, braking, and Handling Lab checks
 python3 tests/run_driving_tests.py --mode quick
 
 # Everything, including 12 laps, 24 ramp cases, containment, and resets
@@ -24,7 +24,8 @@ Every group receives separate `XDG_CONFIG_HOME` and `XDG_DATA_HOME` directories.
 
 | Group | Coverage |
 | --- | --- |
-| `controls` | Fresh/default/custom legacy bindings, migration from the removed Slide format, new-format round trip, malformed/duplicate fallback, remapping UI, live InputMap/HUD updates, Slide-action/HUD removal, and 1280×720 fit |
+| `controls` | Fresh/default/custom legacy bindings, migration from the removed Slide format, Advance-key conflict/malformed fallback, new-format round trip, malformed/duplicate fallback, remapping UI, live InputMap/HUD updates, Slide-action/HUD removal, and 1280×720 fit |
+| `story` | Startup mode page, Racing navigation, illustrated scenes and live waitress preview, complete story-to-Alpine flow, session reward/replay, real Enter-key Continue/Replay/Back input, remappable Advance input, echo/shortcut suppression, preview shutdown, layout fit, and zero best-time writes |
 | `top-speed` | Stabilized top speed, limiter compliance, and distinct values for all four cars |
 | `braking` | Straight service braking, normal cornering, service braking while cornering, and accelerate+brake versus a matched coasting control for every car |
 | `flat` | Acceleration, braking, 20/30/40 m/s corners, 20/35/55% steering sweeps, stepped steering, braking-corner recovery, and normal slip/yaw limits for every car |

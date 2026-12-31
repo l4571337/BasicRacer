@@ -64,7 +64,7 @@ func _ready() -> void:
     add_child(menu)
 
     restart_race()
-    show_track_menu()
+    show_mode_menu()
 
 
 func _process(delta: float) -> void:
@@ -123,6 +123,15 @@ func start_race(track_type: int) -> void:
     hud_layer.visible = true
     menu.close_menu()
     car.set_physics_process(true)
+
+
+func show_mode_menu() -> void:
+    race_active = false
+    car.set_physics_process(false)
+    car.reset_to(car.global_transform)
+    _release_driving_inputs()
+    hud_layer.visible = false
+    menu.open_mode_menu()
 
 
 func show_track_menu() -> void:

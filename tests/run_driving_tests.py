@@ -22,6 +22,7 @@ class TestCase:
 
 TESTS = [
     TestCase("controls", "control_bindings_verify.gd"),
+    TestCase("story", "mode_story_verify.gd"),
     TestCase("top-speed", "top_speed_verify.gd"),
     TestCase("braking", "driving_braking.gd"),
     TestCase("flat", "driving_flat_telemetry.gd", env={"SWEEPS": "1"}, telemetry=True),

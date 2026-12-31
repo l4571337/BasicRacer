@@ -2,7 +2,7 @@
 
 ## Scope
 
-This report compares the driving baseline at commit `a81e39f` with the momentum/suspension rework and the current no-controlled-slide working tree. Track layouts, ramp dimensions, car models, driver models, and published top-speed presets were not changed to hide handling problems.
+This report compares the driving baseline at commit `a81e39f` with the momentum/suspension rework and the current working tree. Track layouts, ramp dimensions, car models, driver models, and published top-speed presets were not changed to hide handling problems.
 
 The deterministic driver is a regression instrument, not an optimal human driver. A shorter lap is accepted only when it also stays inside the speed, containment, contact, and recovery gates.
 
@@ -30,7 +30,7 @@ These are identical deterministic inputs before and after the momentum fixes. Sp
 
 Facho's Alpine hard-contact frames fell from **22 to 0**, and its airborne frames from **301 to 5**. Its extreme 229.8 km/h trace is gone; the verified top speed remains **166.605 km/h**.
 
-The current no-slide full validation completed all 12 car/track laps in **49.17–61.37 s**, with **0 hard-contact frames and 0 recoveries**. All 24 low/high/angled ramp cases passed, with measured flight times of approximately **0.42–0.70 s** and every car contained.
+The current full validation completed all 12 car/track laps in **49.17–61.37 s**, with **0 hard-contact frames and 0 recoveries**. All 24 low/high/angled ramp cases passed, with measured flight times of approximately **0.42–0.70 s** and every car contained.
 
 Horizontal slip is not the same as surface-plane slip on a banked road. For example, one Canyon sample measures 20.24° horizontally but approximately 18.10° in the road plane. The flat-ground tests provide the direct normal-cornering limit check; banked telemetry must be interpreted with the floor normal.
 
@@ -41,7 +41,7 @@ Horizontal slip is not the same as surface-plane slip on a banked road. For exam
 - The Baixio low-speed stepped-steering artifact improved from approximately **0.13 m/s final speed and 90° recorded slip** to **3.40 m/s and 5.64°**.
 - All **20 braking/cornering cases** passed across the four cars. In all four matched comparisons, accelerate+brake produced the same position, velocity, and heading as coasting; no hidden slide shortcut remains.
 - Top speeds remain unchanged: **Pitanga 151.755**, **Facho 166.605**, **Serrano 158.927**, and **Baixio 144.642 km/h**.
-- Eight binding-migration cases and the remapping UI passed. The controls panel measures **874×580**, fitting the 1280×720 viewport, and neither the Slide action nor the SLIDE HUD is present.
+- Ten binding-migration cases and the remapping UI passed, including preservation of older driving bindings when Enter was already assigned or the stored Advance binding was malformed. The controls panel measures **874×634**, fitting the 1280×720 viewport, and neither the Slide action nor the SLIDE HUD is present.
 
 ## Controlled-slide removal
 
@@ -62,4 +62,4 @@ python3 tests/run_driving_tests.py --mode quick
 python3 tests/run_driving_tests.py --mode full --telemetry --output /tmp/racer-final
 ```
 
-The current no-slide validation passed **8/8 quick groups** and **12/12 full groups**. See [`tests/README.md`](../tests/README.md) for subset runs, handling overrides, telemetry comparison, and the manual Handling Lab follow-up. Headless regression tests do not replace a manual feel check, and the custom tire/suspension model remains an arcade approximation rather than a full rigid-body simulation.
+The current validation passed **9/9 quick groups** and **13/13 full groups**, including the complete mode/story flow and real keyboard input checks. See [`tests/README.md`](../tests/README.md) for subset runs, handling overrides, telemetry comparison, and the manual Handling Lab follow-up. Headless regression tests do not replace a manual feel check, and the custom tire/suspension model remains an arcade approximation rather than a full rigid-body simulation.

@@ -1,14 +1,15 @@
 class_name ControlBindings
 extends RefCounted
 
-const ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset", "menu"]
-const EDITABLE_ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset"]
+const ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset", "advance_dialogue", "menu"]
+const EDITABLE_ACTIONS: Array[String] = ["accelerate", "brake", "steer_left", "steer_right", "reset", "advance_dialogue"]
 const DEFAULT_KEYS: Dictionary = {
     "accelerate": [KEY_W, KEY_UP],
     "brake": [KEY_S, KEY_DOWN, KEY_SPACE],
     "steer_left": [KEY_A, KEY_LEFT],
     "steer_right": [KEY_D, KEY_RIGHT],
     "reset": [KEY_R],
+    "advance_dialogue": [KEY_ENTER],
     "menu": [KEY_ESCAPE],
 }
 const ACTION_LABELS: Dictionary = {
@@ -17,9 +18,11 @@ const ACTION_LABELS: Dictionary = {
     "steer_left": "Steer left",
     "steer_right": "Steer right",
     "reset": "Restart race",
+    "advance_dialogue": "Advance dialogue",
     "menu": "Menu / back (fixed)",
 }
 const RESERVED_KEYS: Array[int] = [KEY_SHIFT, KEY_CTRL, KEY_ALT]
+const ADVANCE_FALLBACK_KEYS: Array[int] = [KEY_ENTER, KEY_E, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K, KEY_L, KEY_N, KEY_M, KEY_KP_ENTER]
 
 var save_path: String = "user://controls.cfg"
 var _keys: Dictionary = {}
@@ -102,6 +105,7 @@ func load_from_disk() -> void:
         return
 
     var candidate: Dictionary = DEFAULT_KEYS.duplicate(true)
+    var has_valid_advance: bool = false
     var stored_brake: Variant = config.get_value("bindings", "brake", [])
     var stored_slide: Variant = config.get_value("bindings", "slide", [])
     if config.has_section_key("bindings", "slide"):
@@ -118,11 +122,28 @@ func load_from_disk() -> void:
         var valid_keys: Array = _validated_keys(stored, expected.size())
         if valid_keys.size() == expected.size():
             candidate[action] = valid_keys
+            if action == "advance_dialogue":
+                has_valid_advance = true
 
+    if _has_conflicts(candidate) and not has_valid_advance:
+        _use_available_advance_key(candidate)
     if _has_conflicts(candidate):
         reset_defaults()
         return
     _keys = candidate
+
+
+func _use_available_advance_key(bindings: Dictionary) -> void:
+    var used: Dictionary = {}
+    for action in ACTIONS:
+        if action == "advance_dialogue":
+            continue
+        for key in bindings.get(action, []):
+            used[key] = true
+    for key in ADVANCE_FALLBACK_KEYS:
+        if not used.has(key):
+            bindings["advance_dialogue"] = [key]
+            return
 
 
 func _validated_keys(value: Variant, expected_size: int) -> Array:

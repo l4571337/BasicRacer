@@ -45,7 +45,9 @@ func verify_migration() -> void:
     var defaults: ControlBindings = ControlBindings.new()
     check_keys(defaults, "brake", [KEY_S, KEY_DOWN, KEY_SPACE], "fresh defaults")
     check_keys(defaults, "slide", [], "fresh defaults")
+    check_keys(defaults, "advance_dialogue", [KEY_ENTER], "fresh defaults")
     check(not ControlBindings.ACTIONS.has("slide") and not ControlBindings.EDITABLE_ACTIONS.has("slide"), "Removed Slide action is still editable")
+    check(ControlBindings.ACTIONS.has("advance_dialogue") and ControlBindings.EDITABLE_ACTIONS.has("advance_dialogue"), "Advance dialogue is not editable")
 
     var legacy_default: ControlBindings = load_values(
         "/tmp/basic-racer-control-tests/control-legacy-default.cfg",
@@ -87,12 +89,14 @@ func verify_migration() -> void:
     var saved_config: ConfigFile = ConfigFile.new()
     check(saved_config.load(roundtrip_path) == OK, "New-format config could not be read")
     check(not saved_config.has_section_key("bindings", "slide"), "New-format save retained the removed Slide action")
+    check(saved_config.has_section_key("bindings", "advance_dialogue"), "New-format save omitted Advance dialogue")
     var roundtrip: ControlBindings = ControlBindings.new()
     roundtrip.save_path = roundtrip_path
     roundtrip.load_from_disk()
     check_keys(roundtrip, "accelerate", [KEY_I, KEY_UP], "new roundtrip")
     check_keys(roundtrip, "brake", [KEY_K, KEY_J, KEY_X], "new roundtrip")
     check_keys(roundtrip, "reset", [KEY_T], "new roundtrip")
+    check_keys(roundtrip, "advance_dialogue", [KEY_ENTER], "new roundtrip")
 
     var malformed: ControlBindings = load_values(
         "/tmp/basic-racer-control-tests/control-malformed.cfg",
@@ -108,7 +112,38 @@ func verify_migration() -> void:
     check_keys(duplicate, "accelerate", [KEY_W, KEY_UP], "duplicate fallback")
     check_keys(duplicate, "brake", [KEY_S, KEY_DOWN, KEY_SPACE], "duplicate fallback")
     check_keys(duplicate, "slide", [], "duplicate fallback")
-    print("CONTROL_MIGRATION_OK cases=8")
+
+    var enter_conflict: ControlBindings = load_values(
+        "/tmp/basic-racer-control-tests/control-enter-conflict.cfg",
+        {
+            "accelerate": [KEY_ENTER, KEY_UP],
+            "brake": [KEY_K, KEY_J, KEY_X],
+            "steer_left": [KEY_A, KEY_LEFT],
+            "steer_right": [KEY_D, KEY_RIGHT],
+            "reset": [KEY_T],
+        }
+    )
+    check_keys(enter_conflict, "accelerate", [KEY_ENTER, KEY_UP], "Advance fallback preserved existing keys")
+    check_keys(enter_conflict, "brake", [KEY_K, KEY_J, KEY_X], "Advance fallback preserved existing keys")
+    check_keys(enter_conflict, "reset", [KEY_T], "Advance fallback preserved existing keys")
+    check_keys(enter_conflict, "advance_dialogue", [KEY_E], "Advance fallback selected a free key")
+
+    var malformed_advance: ControlBindings = load_values(
+        "/tmp/basic-racer-control-tests/control-malformed-advance.cfg",
+        {
+            "accelerate": [KEY_ENTER, KEY_UP],
+            "brake": [KEY_K, KEY_J, KEY_X],
+            "steer_left": [KEY_A, KEY_LEFT],
+            "steer_right": [KEY_D, KEY_RIGHT],
+            "reset": [KEY_T],
+            "advance_dialogue": ["bad"],
+        }
+    )
+    check_keys(malformed_advance, "accelerate", [KEY_ENTER, KEY_UP], "Malformed Advance preserved existing keys")
+    check_keys(malformed_advance, "brake", [KEY_K, KEY_J, KEY_X], "Malformed Advance preserved existing keys")
+    check_keys(malformed_advance, "reset", [KEY_T], "Malformed Advance preserved existing keys")
+    check_keys(malformed_advance, "advance_dialogue", [KEY_E], "Malformed Advance selected a free fallback")
+    print("CONTROL_MIGRATION_OK cases=10")
 
 
 func verify_menu() -> void:
@@ -120,6 +155,7 @@ func verify_menu() -> void:
     game.menu.refresh_best_times()
     await process_frame
     await process_frame
+    game.show_mode_menu()
     game.menu._show_controls_page()
     await process_frame
     await process_frame
@@ -127,7 +163,9 @@ func verify_menu() -> void:
     check(game.menu.find_child("Binding_brake_0", true, false) != null, "Brake slot zero is missing")
     check(game.menu.find_child("Binding_brake_1", true, false) != null, "Brake slot one is missing")
     check(game.menu.find_child("Binding_brake_2", true, false) != null, "Brake slot two is missing")
+    check(game.menu.find_child("Binding_advance_dialogue_0", true, false) != null, "Advance dialogue button is missing")
     check(game.menu.find_child("Binding_slide_0", true, false) == null, "Removed Slide button still exists")
+    check(game.menu._back_controls_button.text == "Back to modes", "Controls did not retain the mode-page return destination")
     check(not InputMap.has_action(&"slide"), "Removed Slide InputMap action still exists")
     check(game.find_child("DriftLabel", true, false) == null, "Removed drift HUD label still exists")
     check(game.air_label != null and game.air_label.text == "AIR!", "Air HUD label is missing")
@@ -153,7 +191,9 @@ func verify_menu() -> void:
 
     game.menu._reset_controls()
     check_keys(game.control_bindings, "brake", [KEY_S, KEY_DOWN, KEY_SPACE], "menu reset")
+    check_keys(game.control_bindings, "advance_dialogue", [KEY_ENTER], "menu reset")
     check(has_physical_key("brake", KEY_SPACE), "InputMap did not restore Space as a brake key")
+    check(has_physical_key("advance_dialogue", KEY_ENTER), "InputMap did not restore Advance dialogue")
     check(not InputMap.has_action(&"slide"), "Menu reset recreated the Slide action")
 
     Input.action_press(&"brake")
