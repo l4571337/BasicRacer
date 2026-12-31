@@ -3,6 +3,8 @@ extends RefCounted
 
 const SAVE_PATH: String = "user://best_times.cfg"
 const MAX_TIMES: int = 5
+const CURRENT_SECTION: String = "times_v3"
+const LEGACY_SECTION: String = "times_v2"
 
 var storage_path: String
 var persistent: bool
@@ -50,8 +52,11 @@ func load_times() -> void:
     if config.load(storage_path) != OK:
         return
 
+    # times_v2 belongs to the old layouts. Keep it untouched on disk, but do
+    # not present those incomparable laps as records for the redesigned tracks.
+    _times.clear()
     for track_type in range(RaceTrack.TRACK_COUNT):
-        var saved_value: Variant = config.get_value("times_v2", str(track_type), [])
+        var saved_value: Variant = config.get_value(CURRENT_SECTION, str(track_type), [])
         if not saved_value is Array:
             continue
 
@@ -72,8 +77,14 @@ func load_times() -> void:
 
 func save_times() -> void:
     var config: ConfigFile = ConfigFile.new()
+    if FileAccess.file_exists(storage_path):
+        var load_error: Error = config.load(storage_path)
+        if load_error != OK:
+            # Never replace an unreadable save and destroy the user's old records.
+            push_warning("Could not preserve existing best times; save cancelled: " + error_string(load_error))
+            return
     for track_type in range(RaceTrack.TRACK_COUNT):
-        config.set_value("times_v2", str(track_type), get_times(track_type))
+        config.set_value(CURRENT_SECTION, str(track_type), get_times(track_type))
 
     var error: Error = config.save(storage_path)
     if error != OK:

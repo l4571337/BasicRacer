@@ -6,11 +6,18 @@ enum CarStyle { RACE, RALLY, PITANGA, FACHO, SERRANO, BAIXIO }
 const STEERING_RESPONSE: float = 6.0
 const STEERING_CENTER_RESPONSE: float = 8.0
 const DRIFT_MIN_SPEED: float = 4.0
+const NORMAL_YAW_LIMIT: float = 1.40
+const REVERSE_YAW_LIMIT: float = 2.4
+const SLIDE_YAW_LIMIT: float = 0.75
+const NORMAL_SLIP_LIMIT: float = 18.0
+const SLIDE_SLIP_LIMIT: float = 10.0
+const SLIDE_REAR_GRIP: float = 0.55
+const SLIDE_REAR_STIFFNESS: float = 0.70
+const SLIDE_DRAG_SCALE: float = 0.75
 const GRAVITY: float = 18.0
 const GROUND_CONTACT_GRACE: float = 0.08
 const VISUAL_STEERING_ANGLE: float = 0.32
 const RACE_CAR_MODEL: PackedScene = preload("res://assets/models/race_car.glb")
-const MALE_DRIVER_MODEL: PackedScene = preload("res://assets/models/driver_male.glb")
 const FEMALE_DRIVER_MODEL: PackedScene = preload("res://assets/models/driver_female.glb")
 
 
@@ -49,7 +56,7 @@ class WheelState:
 
 var track: RaceTrack
 var car_style: int = CarStyle.SERRANO
-var avatar_type: int = PlayerAvatar.Type.MALE
+var avatar_type: int = PlayerAvatar.Type.FEMALE
 var speed: float = 0.0
 var max_speed: float = 48.0
 var max_reverse_speed: float = 8.0
@@ -96,6 +103,11 @@ var _lateral_speed: float = 0.0
 var _longitudinal_acceleration: float = 0.0
 var _lateral_acceleration: float = 0.0
 var _surface_mu: float = 1.0
+var _surface_kind: String = "asphalt"
+var _surface_label: String = "Asphalt"
+var _surface_additional_drag: float = 0.0
+var _surface_traction_scale: float = 1.0
+var _surface_speed_scale: float = 1.0
 var _handbrake: bool = false
 var _front_load_ratio: float = 0.46
 var _rear_load_ratio: float = 0.54
@@ -157,6 +169,9 @@ func set_car_style(style: int) -> void:
 
 
 func set_avatar(type: int) -> void:
+    # The waitress is the only driver offered by the game.
+    if type != PlayerAvatar.Type.FEMALE:
+        return
     if type == avatar_type and is_instance_valid(_driver):
         return
     avatar_type = type
@@ -250,27 +265,38 @@ func _configure_handling() -> void:
 
 func _physics_process(delta: float) -> void:
     var on_track: bool = true
+    var surface_info: Dictionary = {}
     if track != null:
-        var info: Dictionary = track.get_track_info(global_position)
-        on_track = float(info.distance) <= track.track_width * 0.5
-    var loose_surface: bool = on_track and track != null and track.loose_surface
-    if not on_track:
-        _surface_mu = offroad_surface_mu
-    elif loose_surface:
-        _surface_mu = loose_surface_mu
-    else:
-        _surface_mu = road_surface_mu
+        surface_info = track.get_surface_info(global_position)
+        on_track = bool(surface_info.get("on_track", true))
+    _surface_kind = str(surface_info.get("kind", "asphalt" if on_track else "offroad"))
+    _surface_label = str(surface_info.get("label", "Asphalt" if on_track else "Offroad"))
+    _surface_additional_drag = float(surface_info.get("additional_drag", 0.0))
+    _surface_traction_scale = float(surface_info.get("traction_scale", 1.0))
+    _surface_speed_scale = float(surface_info.get("speed_scale", 1.0))
+    match _surface_kind:
+        "dirt":
+            _surface_mu = loose_surface_mu
+        "grass", "sand", "offroad":
+            _surface_mu = offroad_surface_mu
+        _:
+            _surface_mu = road_surface_mu
+    _surface_mu *= float(surface_info.get("grip_scale", 1.0))
 
     var accelerating: bool = Input.is_action_pressed(&"accelerate")
     var braking_pressed: bool = Input.is_action_pressed(&"brake")
-    _handbrake = accelerating and braking_pressed and _grounded
-    var throttle: float = Input.get_axis(&"brake", &"accelerate")
     var steering_target: float = Input.get_axis(&"steer_left", &"steer_right")
+    var cornering: bool = absf(steering_target) > 0.15 or absf(_steering) > 0.15
+    var forward_slide_speed: bool = speed > DRIFT_MIN_SPEED
+    # Brake/Space while steering requests a small slide. Without steering it
+    # remains a normal brake; accelerate+brake retains the established shortcut.
+    _handbrake = braking_pressed and _grounded and forward_slide_speed and (accelerating or cornering)
+    var throttle: float = Input.get_axis(&"brake", &"accelerate")
     var steering_response: float = STEERING_RESPONSE if absf(steering_target) > 0.01 else STEERING_CENTER_RESPONSE
     if not _grounded:
         steering_response = 2.0
     elif _handbrake:
-        steering_response *= 1.20
+        steering_response *= 0.85
     _steering = lerpf(_steering, steering_target, 1.0 - exp(-steering_response * delta))
     if absf(_steering) < 0.001:
         _steering = 0.0
@@ -342,13 +368,14 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     _lateral_speed = horizontal_velocity.dot(flat_right) / maxf(Vector2(right.x, right.z).length(), 0.05)
 
     if _handbrake:
-        speed = move_toward(speed, 0.0, handbrake_drag * delta)
+        speed = move_toward(speed, 0.0, handbrake_drag * SLIDE_DRAG_SCALE * delta)
     elif throttle > 0.0:
         if speed < -0.15:
             speed = move_toward(speed, 0.0, _braking_deceleration() * delta)
         else:
             var speed_ratio: float = clampf(speed / max_speed, 0.0, 1.25)
             var engine: float = acceleration * maxf(0.0, 1.0 - 0.65 * speed_ratio * speed_ratio)
+            engine *= _surface_traction_scale
             speed += engine * delta
     elif throttle < 0.0:
         if speed > 0.15:
@@ -361,9 +388,18 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
 
     var slope_gravity: Vector3 = Vector3.DOWN - normal * Vector3.DOWN.dot(normal)
     speed += slope_gravity.dot(forward) * GRAVITY * delta
-    speed = _apply_drag(speed, delta, 0.0 if on_track else offroad_drag)
+    var surface_drag: float = (0.0 if on_track else offroad_drag) + _surface_additional_drag
+    speed = _apply_drag(speed, delta, surface_drag)
     if on_track:
-        speed = clampf(speed, -max_reverse_speed, max_speed)
+        var surface_speed_limit: float = max_speed * _surface_speed_scale
+        if _surface_speed_scale >= 0.999:
+            # Keep the original race-track clamp unchanged.
+            speed = clampf(speed, -max_reverse_speed, max_speed)
+        else:
+            # Low-speed test surfaces slow the car progressively at their edge.
+            if speed > surface_speed_limit:
+                speed = move_toward(speed, surface_speed_limit, maxf(2.0, surface_drag) * delta)
+            speed = maxf(speed, -max_reverse_speed)
     elif absf(speed) > offroad_max_speed:
         speed = move_toward(speed, signf(speed) * offroad_max_speed, offroad_drag * delta)
     _longitudinal_acceleration = clampf((speed - previous_speed) / maxf(delta, 0.001), -30.0, 20.0)
@@ -384,8 +420,8 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     var front_stiffness: float = front_cornering_stiffness
     var rear_stiffness: float = rear_cornering_stiffness
     if _handbrake:
-        rear_max *= 0.30
-        rear_stiffness *= 0.50
+        rear_max *= SLIDE_REAR_GRIP
+        rear_stiffness *= SLIDE_REAR_STIFFNESS
     var front_force: float = -clampf(front_slip * front_stiffness, -front_max, front_max)
     var rear_force: float = -clampf(rear_slip * rear_stiffness, -rear_max, rear_max)
     var traction_speed: float = clampf(planar_speed / 3.0, 0.0, 1.0)
@@ -397,15 +433,50 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     _lateral_acceleration = front_force + rear_force
     var yaw_inertia: float = wheelbase * wheelbase * 0.20
     _yaw_rate += (-front_force * front_distance + rear_force * rear_distance) / yaw_inertia * delta
-    _yaw_rate *= exp(-0.45 * delta)
-    _yaw_rate = clampf(_yaw_rate, -2.4, 2.4)
+    var yaw_damping: float = 0.85
+    var yaw_limit: float = NORMAL_YAW_LIMIT
+    if speed < -0.15:
+        yaw_damping = 0.45
+        yaw_limit = REVERSE_YAW_LIMIT
+    if _handbrake:
+        yaw_damping = 2.4
+        yaw_limit = SLIDE_YAW_LIMIT
+    _yaw_rate *= exp(-yaw_damping * delta)
+    _yaw_rate = clampf(_yaw_rate, -yaw_limit, yaw_limit)
     if absf(speed) > 0.15:
         global_transform.basis = Basis(normal, _yaw_rate * delta) * global_transform.basis
     else:
         _yaw_rate = move_toward(_yaw_rate, 0.0, 5.0 * delta)
+    _limit_slip_angle(normal, delta)
 
     # Linear momentum keeps its direction while the tires rotate the chassis.
     velocity = forward * speed + right * _lateral_speed - normal * 0.65
+
+
+func _limit_slip_angle(normal: Vector3, delta: float) -> void:
+    # Keep the chassis aligned with travel instead of allowing a spin-out.
+    if speed <= 0.15:
+        return
+    if not _handbrake and absf(_steering) < 0.05 and absf(_yaw_rate) < 0.10:
+        return
+    var travel: Vector3 = velocity - normal * velocity.dot(normal)
+    if travel.length_squared() < DRIFT_MIN_SPEED * DRIFT_MIN_SPEED:
+        return
+    var forward: Vector3 = -global_transform.basis.z
+    forward -= normal * forward.dot(normal)
+    if forward.length_squared() < 0.001:
+        return
+    travel = travel.normalized()
+    forward = forward.normalized()
+    var angle: float = forward.signed_angle_to(travel, normal)
+    var limit: float = deg_to_rad(SLIDE_SLIP_LIMIT if _handbrake else NORMAL_SLIP_LIMIT)
+    if absf(angle) <= limit:
+        return
+    # signed_angle_to points toward the travel vector, so this correction
+    # removes only the excess slip and preserves the intended small slide.
+    var excess: float = angle - signf(angle) * limit
+    global_transform.basis = Basis(normal, excess) * global_transform.basis
+    _yaw_rate *= exp(-8.0 * delta)
 
 
 func _update_airborne_motion(delta: float) -> void:
@@ -537,11 +608,36 @@ func reset_to(new_transform: Transform3D) -> void:
         wheel.grounded = false
     if _body_visuals != null:
         _body_visuals.transform = Transform3D.IDENTITY
+    if track != null:
+        # Keep the HUD correct even when a reset is issued while physics is
+        # paused (for example, from a menu or a visual inspection harness).
+        var reset_surface: Dictionary = track.get_surface_info(global_position)
+        _surface_kind = str(reset_surface.get("kind", _surface_kind))
+        _surface_label = str(reset_surface.get("label", _surface_label))
+
+    # Refresh CharacterBody3D's internal contact state at the new transform.
+    # A zero-motion query without snapping clears contacts from the old track;
+    # restore the exact reset state afterwards so this cannot move the car.
+    var snap_length: float = floor_snap_length
+    floor_snap_length = 0.0
+    move_and_slide()
+    floor_snap_length = snap_length
+    global_transform = new_transform
+    velocity = Vector3.ZERO
+    speed = 0.0
     reset_physics_interpolation()
 
 
 func get_speed_kmh() -> float:
     return velocity.length() * 3.6
+
+
+func get_surface_name() -> String:
+    return _surface_label
+
+
+func get_surface_kind() -> String:
+    return _surface_kind
 
 
 func get_drift_angle() -> float:
@@ -653,7 +749,8 @@ func _update_model_animation(delta: float) -> void:
     average_travel /= float(_wheel_states.size())
 
     var pitch_target: float = clampf(_longitudinal_acceleration * 0.0045, -0.065, 0.065)
-    var roll_target: float = clampf(_lateral_acceleration * 0.0060, -0.075, 0.075)
+    var roll_limit: float = 0.035 if _handbrake else 0.075
+    var roll_target: float = clampf(_lateral_acceleration * 0.0060, -roll_limit, roll_limit)
     if not _grounded:
         pitch_target = 0.0
         roll_target = 0.0
@@ -688,14 +785,12 @@ func _build_driver() -> void:
 
     _driver = Node3D.new()
     _driver.name = "DriverAvatar"
-    _driver.set_meta("avatar_type", avatar_type)
+    _driver.set_meta("avatar_type", PlayerAvatar.Type.FEMALE)
     _driver.set_meta("adult_age", PlayerAvatar.ADULT_AGE)
     _body_visuals.add_child(_driver)
     _driver.position = driver_position
 
-    var female: bool = avatar_type == PlayerAvatar.Type.FEMALE
-    var model_scene: PackedScene = FEMALE_DRIVER_MODEL if female else MALE_DRIVER_MODEL
-    var model: Node3D = model_scene.instantiate()
+    var model: Node3D = FEMALE_DRIVER_MODEL.instantiate() as Node3D
     model.name = "DriverModel"
     model.scale = Vector3.ONE * driver_scale
     _driver.add_child(model)
@@ -782,7 +877,7 @@ func _configure_kayque_materials(model: Node3D) -> void:
             var material: StandardMaterial3D = source.duplicate() as StandardMaterial3D
             material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
             if source.resource_name.begins_with("Glass"):
-                # Retain the dark comic glass while making the selected driver visible.
+                # Retain the dark comic glass while making the waitress visible.
                 material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
                 material.albedo_color.a = 0.42
                 material.metallic = 0.05

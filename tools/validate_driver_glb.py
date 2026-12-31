@@ -2,22 +2,39 @@
 """Validate the self-contained detailed driver GLBs before installing them.
 
 Usage: python3 tools/validate_driver_glb.py --directory assets/models
-The directory must contain driver_female.glb and driver_male.glb.
+The directory must contain driver_female.glb and driver_male.glb. Add
+--female-profile waitress when validating the explicit custom-licensed female.
 """
 
 import argparse
 import json
 from pathlib import Path
 import struct
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from waitress_source import (
+    WAITRESS_LICENSE_URL,
+    WAITRESS_MODEL_ID,
+    WAITRESS_PAGE_URL,
+    WAITRESS_REFERENCE,
+    WAITRESS_SHA256,
+    WAITRESS_VERSION_ID,
+)
 
 SPECS = {
     "female": {"triangles": 67_726, "materials": 18, "images": 12},
     "male": {"triangles": 68_784, "materials": 17, "images": 11},
+    "waitress_female": {"triangles": 76_963, "materials": 21, "images": 14},
 }
 
 
-def validate(path, gender):
-    spec = SPECS[gender]
+def validate(path, gender, profile="hairsample"):
+    if profile not in ("hairsample", "waitress"):
+        raise RuntimeError("Unknown driver source profile: " + str(profile))
+    if profile == "waitress" and gender != "female":
+        raise RuntimeError("The waitress profile is only valid for the female driver")
+    spec = SPECS["waitress_female" if profile == "waitress" else gender]
     data = path.read_bytes()
     if len(data) < 28 or data[:4] != b"glTF":
         raise RuntimeError("Not a GLB file: " + str(path))
@@ -64,11 +81,27 @@ def validate(path, gender):
     ]
     if len(extras) != 1:
         raise RuntimeError("Adult metadata is missing or ambiguous: " + str(path))
-    if extras[0].get("avatar_type") != gender or "CC0" not in extras[0].get("reference", ""):
-        raise RuntimeError("Avatar/license metadata is wrong: " + str(path))
+    metadata = extras[0]
+    if metadata.get("avatar_type") != gender:
+        raise RuntimeError("Avatar metadata is wrong: " + str(path))
+    if profile == "waitress":
+        expected_metadata = {
+            "reference": WAITRESS_REFERENCE,
+            "reference_url": WAITRESS_PAGE_URL,
+            "source_profile": "waitress",
+            "source_model_id": WAITRESS_MODEL_ID,
+            "source_version": WAITRESS_VERSION_ID,
+            "source_sha256": WAITRESS_SHA256,
+            "license_url": WAITRESS_LICENSE_URL,
+        }
+        for key, value in expected_metadata.items():
+            if metadata.get(key) != value:
+                raise RuntimeError("Waitress source/license metadata is wrong: " + key)
+    elif "CC0" not in metadata.get("reference", ""):
+        raise RuntimeError("CC0 license metadata is wrong: " + str(path))
 
     print(
-        "VALID_DRIVER_GLB", gender, path,
+        "VALID_DRIVER_GLB", gender, profile, path,
         "triangles=", triangles,
         "materials=", len(materials),
         "embedded_images=", len(images),
@@ -78,9 +111,10 @@ def validate(path, gender):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, type=Path)
+    parser.add_argument("--female-profile", choices=("hairsample", "waitress"), default="hairsample")
     args = parser.parse_args()
-    for gender in ("female", "male"):
-        validate(args.directory / ("driver_" + gender + ".glb"), gender)
+    validate(args.directory / "driver_female.glb", "female", args.female_profile)
+    validate(args.directory / "driver_male.glb", "male")
 
 
 if __name__ == "__main__":

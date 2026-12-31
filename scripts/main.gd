@@ -9,11 +9,13 @@ var control_bindings: ControlBindings
 var environment: Environment
 var sunlight: DirectionalLight3D
 var grass_material: StandardMaterial3D
+var ground_visual: MeshInstance3D
 var scenery: ComicScenery
 var hud_layer: CanvasLayer
 var lap_label: Label
 var speed_label: Label
 var track_label: Label
+var surface_label: Label
 var time_label: Label
 var last_lap_label: Label
 var best_lap_label: Label
@@ -40,9 +42,9 @@ func _ready() -> void:
     best_times = BestTimes.new()
     _build_environment()
 
-    track = RaceTrack.new()
-    track.track_type = current_track_type
+    track = _create_track(current_track_type)
     add_child(track)
+    _apply_track_style(current_track_type)
 
     car = RacerCar.new()
     car.car_style = current_car_style
@@ -58,7 +60,6 @@ func _ready() -> void:
     menu.selected_car_style = current_car_style
     menu.track_selected.connect(start_race)
     menu.car_selected.connect(_on_car_selected)
-    menu.avatar_selected.connect(_on_avatar_selected)
     menu.controls_changed.connect(_on_controls_changed)
     add_child(menu)
 
@@ -70,12 +71,17 @@ func _process(delta: float) -> void:
     if not race_active:
         return
 
-    race_time += delta
+    var handling_lab: bool = track != null and track.is_handling_lab()
+    if not handling_lab:
+        race_time += delta
     if _skip_camera_update:
         _skip_camera_update = false
     else:
         _update_camera(delta)
-    update_race_progress()
+    if handling_lab:
+        _update_hud()
+    else:
+        update_race_progress()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -93,10 +99,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_controls_changed() -> void:
     _setup_input()
     _update_controls_hint()
-
-
-func _on_avatar_selected(avatar_type: int) -> void:
-    car.set_avatar(avatar_type)
 
 
 func _on_car_selected(car_style: int) -> void:
@@ -137,11 +139,20 @@ func _replace_track(track_type: int) -> void:
     remove_child(old_track)
     old_track.queue_free()
 
-    track = RaceTrack.new()
-    track.track_type = track_type
+    track = _create_track(track_type)
     add_child(track)
     car.track = track
     _apply_track_style(track_type)
+
+
+func _create_track(track_type: int) -> RaceTrack:
+    var new_track: RaceTrack
+    if track_type == RaceTrack.TrackType.HANDLING:
+        new_track = HandlingLabTrack.new()
+    else:
+        new_track = RaceTrack.new()
+    new_track.track_type = track_type
+    return new_track
 
 
 func restart_race() -> void:
@@ -156,7 +167,7 @@ func restart_race() -> void:
 
 
 func update_race_progress() -> void:
-    if not race_active or track == null or car == null:
+    if not race_active or track == null or car == null or track.is_handling_lab():
         return
 
     var info: Dictionary = track.get_track_info(car.global_position)
@@ -210,14 +221,15 @@ func _build_environment() -> void:
     grass_material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
     grass_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 
-    var ground: MeshInstance3D = MeshInstance3D.new()
+    ground_visual = MeshInstance3D.new()
+    ground_visual.name = "GroundVisual"
     var plane: PlaneMesh = PlaneMesh.new()
     plane.size = Vector2(4000.0, 4000.0)
-    ground.mesh = plane
-    ground.material_override = grass_material
-    ground.position.y = RaceTrack.GROUND_Y
-    ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    add_child(ground)
+    ground_visual.mesh = plane
+    ground_visual.material_override = grass_material
+    ground_visual.position.y = RaceTrack.GROUND_Y
+    ground_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(ground_visual)
 
     var ground_body: StaticBody3D = StaticBody3D.new()
     var ground_collision: CollisionShape3D = CollisionShape3D.new()
@@ -253,13 +265,23 @@ func _apply_track_style(track_type: int) -> void:
             ambient_color = Color("dde8dd")
             sun_color = Color("fff4e0")
             sun_energy = 0.8
+        RaceTrack.TrackType.HANDLING:
+            sky_color = Color("9fc8e8")
+            ground_color = Color("657d52")
+            ambient_color = Color("e8f2ff")
+            sun_color = Color("fff4e0")
+            sun_energy = 0.85
 
     environment.background_color = sky_color
     environment.ambient_light_color = ambient_color
     grass_material.albedo_color = ground_color
+    if ground_visual != null:
+        # Race tracks supply a joined rolling/outer ground. Keeping the old
+        # coplanar global plane here caused far-field z-fighting.
+        ground_visual.visible = track_type == RaceTrack.TrackType.HANDLING
     sunlight.light_color = sun_color
     sunlight.light_energy = sun_energy
-    scenery.set_track_type(track_type)
+    scenery.set_track(track)
 
 
 func _build_camera() -> void:
@@ -294,6 +316,13 @@ func _build_hud() -> void:
     _style_label(track_label, 18)
     hud_layer.add_child(track_label)
 
+    surface_label = Label.new()
+    surface_label.name = "SurfaceLabel"
+    surface_label.position = Vector2(24.0, 130.0)
+    _style_label(surface_label, 20)
+    surface_label.add_theme_color_override("font_color", Color("fff3b0"))
+    hud_layer.add_child(surface_label)
+
     time_label = Label.new()
     time_label.name = "TimeLabel"
     _style_label(time_label, 28)
@@ -314,7 +343,7 @@ func _build_hud() -> void:
 
     drift_label = Label.new()
     drift_label.name = "DriftLabel"
-    drift_label.text = "DRIFT!"
+    drift_label.text = "SLIDE!"
     _style_label(drift_label, 30)
     drift_label.add_theme_color_override("font_color", Color("ffd95a"))
     hud_layer.add_child(drift_label)
@@ -349,15 +378,13 @@ func _update_controls_hint() -> void:
     var left_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_left", 0))
     var right_key: String = control_bindings.get_key_name(control_bindings.get_key("steer_right", 0))
     var reset_key: String = control_bindings.get_key_name(control_bindings.get_key("reset", 0))
-    controls_label.text = "%s/%s: Accelerate    |    %s/%s: Brake    |    %s/%s: Steer    |    %s+%s: Drift    |    %s: Restart    |    Esc: Menu" % [
+    controls_label.text = "%s/%s: Accelerate    |    %s/%s: Brake/Slide    |    %s/%s: Steer    |    %s: Restart    |    Esc: Menu" % [
         accelerate_primary,
         accelerate_alternative,
         brake_primary,
         brake_alternative,
         left_key,
         right_key,
-        accelerate_primary,
-        brake_primary,
         reset_key,
     ]
 
@@ -399,8 +426,9 @@ func _update_camera(delta: float) -> void:
 
 
 func _update_hud() -> void:
+    var handling_lab: bool = track != null and track.is_handling_lab()
     if lap_label != null:
-        lap_label.text = "Lap %d" % lap
+        lap_label.text = "Free roam" if handling_lab else "Lap %d" % lap
     if speed_label != null and car != null:
         speed_label.text = "%d km/h" % roundi(car.get_speed_kmh())
     if track_label != null:
@@ -408,16 +436,20 @@ func _update_hud() -> void:
             RaceTrack.get_track_name(current_track_type),
             CarCatalog.get_car_name(current_car_style),
         ]
+    if surface_label != null:
+        surface_label.visible = handling_lab and car != null
+        if handling_lab and car != null:
+            surface_label.text = "Surface: " + car.get_surface_name()
     if time_label != null:
-        time_label.text = "Time " + BestTimes.format_time(race_time)
+        time_label.text = "No lap timer" if handling_lab else "Time " + BestTimes.format_time(race_time)
     if last_lap_label != null:
-        last_lap_label.text = "Last " + _optional_time(last_lap_time)
+        last_lap_label.text = "" if handling_lab else "Last " + _optional_time(last_lap_time)
     if best_lap_label != null and best_times != null:
-        best_lap_label.text = "Best " + _optional_time(best_times.get_best_time(current_track_type))
+        best_lap_label.text = "" if handling_lab else "Best " + _optional_time(best_times.get_best_time(current_track_type))
     if drift_label != null and car != null:
         var airborne: bool = car.is_airborne() and car.get_air_time() > 0.05
         drift_label.visible = airborne or car.is_drifting()
-        drift_label.text = "AIR!" if airborne else "DRIFT!"
+        drift_label.text = "AIR!" if airborne else "SLIDE!"
         drift_label.add_theme_color_override("font_color", Color("fff3b0") if airborne else Color("ffd95a"))
 
 

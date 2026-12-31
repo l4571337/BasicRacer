@@ -1,59 +1,62 @@
 # Basic Racer
 
-A comic-style arcade racer made with Godot 4.8 and GDScript. Four selectable Kayque rally cars and the detailed CC0-based drivers are self-contained glTF assets with embedded materials; tracks and scenery remain procedurally generated.
+A comic-style arcade racer made with Godot 4.8 and GDScript. Four selectable Kayque rally cars and the detailed waitress driver are self-contained glTF assets with embedded materials. Tracks and the handling arena are procedural; scenery combines curated CC0 GLBs with original procedural terrain and rounded landforms. The waitress uses her explicitly documented custom VRoid license.
 
 ## Tracks
 
-Choose one of three elevated tracks in the start menu:
+Choose one of three elevated race tracks or the open handling arena in the start menu:
 
-1. **Alpine Ring** - about 879 m, flowing alpine roads, elevation, and pine forests
-2. **Canyon Sprint** - about 948 m, technical desert roads, cacti, and rock formations
-3. **Rally Valley** - about 834 m, loose dirt, jumps, and forest scenery
+1. **Alpine Ring** - about 1,086 m, flowing alpine roads, elevation, pine forests, and snowy rounded peaks
+2. **Canyon Sprint** - about 1,114 m, technical desert roads, cacti, rocks, and rounded ochre hills
+3. **Rally Valley** - about 1,024 m, loose dirt, two jumps, meadows, and forest scenery
+4. **Handling Lab** - a 220 × 160 m free-roam arena with asphalt, dirt, grass, sand, ice, and open runoff
 
-Every car can be used on every track. The selected car and driver are retained when switching tracks during the same session.
+Every car can be used on every track and in the Handling Lab. The selected car is retained when switching tracks during the same session, and the waitress remains the fixed driver.
 
-The layouts are designed for laps of roughly one minute, depending on driving style. They include real elevation, sloped collision surfaces, and embankments. Continuous two-tone guardrails with collision line both sides of every track, preventing the car from driving off the elevated layout. The collision barriers are raised through each jump approach, flight path, and landing runout.
+The Handling Lab is intentionally **not a timed lap track**. Its flat, solid floor and visible perimeter let you compare acceleration, braking, cornering, and controlled slides without falling off an elevated road. Each surface changes grip, rolling resistance, traction, and/or the speed limit; the HUD shows the surface currently under the car. Ice has low grip and longer braking, while sand and grass add substantial drag. The three race tracks retain their existing best-time tables; free roam never records a lap.
+
+The layouts are designed for laps of roughly one minute, depending on driving style and car. They include real elevation and sloped collision surfaces. **No visible guardrails are instantiated on the race tracks.** Irregular natural banks, a continuous rolling heightfield, and a joined outer ground surface provide containment without rectangular terrain holes or overlapping verge colliders. Natural banks rise through each jump approach, flight path, and landing runout.
 
 Slope-aware handling preserves momentum on hills and lets gravity assist downhill acceleration instead of artificially slowing the car.
 
-Use the mouse, arrow keys and **Enter**, press **Z** / **C** to cycle cars, or press **1**, **2**, or **3** for quick track selection with the current car.
+Use the mouse, arrow keys and **Enter**, press **Z** / **C** to cycle cars, or press **1**, **2**, **3**, or **4** for quick track/arena selection with the current car.
 
-## Driver avatars
+## Waitress driver
 
-The start menu includes male and female anime-style driver portraits in portrait-only circular buttons; border color and thickness show the selection. Both characters are explicitly adults (**21+**) and wear sporty, fitted but non-explicit racing outfits. Click a portrait or press **Q** / **E** to change the selected driver. The choice is reflected in the selected car by a detailed textured 3D model with a sculpted anime face, layered hair, gloves, custom racing garments, and a seated pose. It is retained while switching tracks during the same session. The drivers are customized from the CC0 VRoid HairSample references documented in [`assets/models/LICENSES.md`](assets/models/LICENSES.md).
+The waitress is the only driver offered; there is no male option or driver-cycling key. The start menu contains a live 3D visualization of the dedicated standing `driver_female_menu.glb`, with independent studio lighting, a camera, a pedestal, and a gentle side-to-side turntable. The preview pauses while the menu is closed or the controls page is open. Every car uses the separate seated `driver_female.glb`, with a sculpted anime face, preserved dark-purple hair, gold eyes, clips/star accessories, gloves, full blue/gold racing sleeves, and a seated pose. The standing variant preserves the approved fitted outfit and full-resolution PBR/normal textures. She is explicitly an adult (**21+**) and the game keeps the presentation non-explicit. Exact sources, modifications, and license terms are documented in [`assets/models/LICENSES.md`](assets/models/LICENSES.md).
 
 ## Cars
 
 Choose one of four **CC0 Kayque Rally Cars** before choosing a track. Click a car card or press **Z** / **C** to cycle through them. Each has its own body style, source dimensions, and slightly different arcade handling:
 
 - **Pitanga — FWD:** stable compact hatchback with predictable grip and calm steering; approximately **152 km/h** top speed
-- **Facho — RWD:** agile coupe with stronger acceleration, sharper steering, and the easiest handbrake drift; approximately **167 km/h**
+- **Facho — RWD:** agile coupe with stronger acceleration, sharper steering, and the most responsive controlled slide; approximately **167 km/h**
 - **Serrano — AWD:** balanced turbo sedan with strong braking and all-surface traction; approximately **159 km/h**
 - **Baixio 28 — AWD:** raised off-road hatchback with long-travel soft suspension and the best loose/off-road grip; approximately **145 km/h**
 
 The presets in `scripts/car_catalog.gd` record the source mass and apply its wheelbase, track width, center of gravity, and wheel radius, with acceleration, grip, steering, and suspension tuned to each car's power-to-weight character. **FWD/RWD/AWD labels identify the source vehicles**; their character is approximated through load, grip, and steering presets rather than a mechanical torque-split simulation. Steering angle progressively decreases with speed. Rally Valley remains loose dirt with rolling resistance, but no track forces a particular car.
 
-All four GLBs have embedded textures and separate `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, and `Wheel_RR` meshes. Their Godot import settings also use **Embed as Basis Universal**, avoiding loose extracted PNG dependencies. The game wraps the wheels in steering/suspension pivots, retains independent spin, hides the baked blob shadows, and makes the dark glass slightly more transparent so the selected driver remains visible.
+All four GLBs have embedded textures and separate `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, and `Wheel_RR` meshes. Their Godot import settings also use **Embed as Basis Universal**, avoiding loose extracted PNG dependencies. The game wraps the wheels in steering/suspension pivots, retains independent spin, hides the baked blob shadows, and makes the dark glass slightly more transparent so the waitress remains visible.
 
 ## Vehicle dynamics and suspension
 
 The car uses a custom load-sensitive vehicle model with separate longitudinal and lateral motion, front/rear tire slip angles, surface-dependent grip, and yaw inertia. Tire forces respond to total planar slip, including low-speed side slides and wall recovery; steering also behaves correctly in reverse. Acceleration, braking, and cornering calculate longitudinal and lateral load transfer, which changes the available tire grip.
 
-Each wheel has a raycast spring/damper with measured travel, compression/extension limits, and a normalized load. The body and driver form the sprung mass while the wheels remain unsprung. Dynamic struts, independent wheel travel and spin, steering visuals, chassis pitch/roll/heave, and landing impulses make the calculated suspension visible. The handbrake reduces rear grip and locks the rear-wheel visuals while the front wheels continue rolling.
+Each wheel has a raycast spring/damper with measured travel, compression/extension limits, and a normalized load. The body and driver form the sprung mass while the wheels remain unsprung. Dynamic struts, independent wheel travel and spin, steering visuals, chassis pitch/roll/heave, and landing impulses make the calculated suspension visible. A controlled slide modestly reduces rear grip and locks the rear-wheel visuals while the front wheels continue rolling. Stability assistance limits slip angle, yaw, and body roll instead of allowing a spin-out.
 
-Drive off a crest or a ramp and the car retains its full 3D momentum under gravity, with only limited aerodynamic pitch/yaw control. Landing applies a suspension and speed impulse based on impact velocity. A short contact grace period filters tiny mesh seams without suppressing real jumps, and **AIR!** appears during sustained flight.
+Drive off a crest or a ramp and the car retains its full 3D momentum under gravity, with only limited aerodynamic pitch/yaw control. Landing applies a suspension and speed impulse based on impact velocity. A short contact grace period filters tiny mesh seams without suppressing real jumps, and **AIR!** appears during sustained flight. Race resets and track changes refresh floor contact at the new spawn so the previous track's slope cannot affect the first driving tick.
 
-Rally Valley contains **two striped collision ramps**, each 7 m long and 0.95 m high. Their approach, airborne corridor, and 45 m landing runout use raised guardrail collision to keep the car contained.
+Rally Valley contains **two striped collision ramps**, each 7 m long and 1.20 m high. Their approach, airborne corridor, and 45 m landing runout use raised natural terrain collision to keep the car contained.
 
 ## Timer and best times
 
-The HUD shows the current lap time, last lap, and best lap. Completing a lap records its time. The start menu lists the **five best times for each track**, saved automatically in `user://best_times.cfg`. Records are per track and shared across car choices, not separate leaderboards per car.
+The HUD shows the current lap time, last lap, and best lap on the three race tracks. Completing a lap records its time. The start menu lists the **five best times for each race track**, saved automatically in `user://best_times.cfg`. Records are per track and shared across car choices, not separate leaderboards per car. Handling Lab shows **Free roam**, **No lap timer**, and the current surface instead, and does not add a fourth record table.
 
-The elevated track set uses a new best-time table, so records from the old layouts are not mixed in. Restarting with **R** resets the current timer without recording the incomplete lap. Opening the track menu stops the timer; choosing a track starts a fresh one.
+The redesigned track set uses **`times_v3`**, so records from the old layouts are not mixed in. Existing **`times_v2`** records and unrelated save data are preserved on disk rather than deleted or migrated into incomparable leaderboards. Restarting with **R** resets the current timer without recording the incomplete lap. Opening the track menu stops the timer; choosing a track starts a fresh one.
 
-## Drifting
+## Controlled sliding
 
-Hold **accelerate and brake together** to pull the handbrake. You can use **Space** as the brake, including **W + Space** for drifting. The car keeps its momentum with reduced tire grip, allowing it to slide while you steer. Release the handbrake to regain grip. A **DRIFT!** indicator appears when the car is actually sliding.
+While moving and steering, press **Space** or the assigned brake key to produce a small controlled slide. **W + Space** and the other accelerate+brake combinations also work. Straight-line braking without steering remains normal braking. The car keeps most of its momentum, but stability assistance limits the slide to about **10° of slip**, reduces yaw and body roll, and prevents an uncontrolled spin or overturn. Normal cornering has a separate **18°** safety limit. Release the brake to regain grip; a **SLIDE!** indicator appears while the car is actually sliding.
 
 ## 3D models and reproducible sources
 
@@ -61,11 +64,19 @@ The self-contained models are in `assets/models/`:
 
 - `cars/car_pitanga.glb`, `car_facho.glb`, `car_serrano.glb`, and `car_baixio.glb` - selectable Kayque cars with embedded textures and separate wheel meshes
 - `race_car.glb` - original procedural body, cockpit, wheel assemblies, and steering pivots, retained as a legacy fallback rather than a menu choice
-- `driver_male.glb` and `driver_female.glb` - detailed, seated anime drivers with embedded face/hair textures and custom racing outfits
+- `driver_female.glb` - the seated waitress used in every car
+- `driver_female_menu.glb` - the dedicated detailed standing waitress used only by the live menu visualization
+- `driver_male.glb` - legacy unused asset retained for provenance; it is not offered or instantiated as a driver option
 
-![Detailed race car and driver models](docs/model-previews.jpg)
+![Current Serrano, natural Alpine terrain, and standing waitress menu](docs/model-previews.jpg)
+
+This curated preview is not overwritten by temporary rebuilds; refresh it from accepted full-body and in-game renders whenever the models change.
 
 Source, modification, and license details are in [`assets/models/LICENSES.md`](assets/models/LICENSES.md). The game needs none of the development inputs or Python packages below.
+
+### Scenery assets
+
+`assets/scenery/` contains 29 small curated CC0 GLBs for trees, plants, rocks, clouds, and start structures, plus their license and per-file provenance in [`assets/scenery/LICENSES.md`](assets/scenery/LICENSES.md). The complete source repository is not bundled. Rounded landforms, rolling terrain, biome coloring, and track-aware placement are original procedural game code. Props use their full transformed clearance radius, and scenery is rebuilt against the actual selected track when switching layouts.
 
 ### Rebuild the legacy race car
 
@@ -80,39 +91,84 @@ godot --headless --path . --import
 
 ### Rebuild the detailed drivers
 
-The drivers use the pinned, license-checked CC0 VRoid HairSample models as their anime reference. Install Pillow (`python3-pil` on Debian/Ubuntu) and Blender 5.x, then run this Bash pipeline from the repository root:
+The stored driver assets have explicit, separate source profiles, but only the waitress is offered by the game. The male commands below rebuild the legacy unused asset; the female requires the exact user-supplied waitress VRM, which is not downloaded by the fetch script and cannot be replaced with another AvatarSample file. Install Pillow (`python3-pil` on Debian/Ubuntu) and Blender 5.x, place the reviewed waitress file at a local path, then run this full asset-rebuild pipeline from the repository root:
 
 ```bash
 set -euo pipefail
 build_dir="$(mktemp -d /tmp/basic-racer-driver-build.XXXXXX)"
+
+# Fetch and verify the pinned CC0 inputs; this build uses HairSample_Male.
 python3 tools/fetch_driver_sources.py --output "$build_dir"
 
-for gender in female male; do
-  if [ "$gender" = female ]; then sample=Female; else sample=Male; fi
-  python3 tools/prepare_driver_textures.py \
-    --vrm "$build_dir/HairSample_${sample}.vrm" \
-    --output "$build_dir/${gender}_textures" \
-    --gender "$gender"
+# Supply the exact reviewed waitress VRM locally (adjust this path).
+cp /path/to/user-supplied/7265091713522225902.vrm \
+  "$build_dir/AvatarSample_B_Waitress.vrm"
+printf '%s  %s\n' \
+  '0feafc37e07d46b4aefdbb48241aa92352d5d36cc5ce8187f97212b0a35b5ad2' \
+  "$build_dir/AvatarSample_B_Waitress.vrm" | sha256sum -c -
 
-  flatpak run --filesystem="$PWD" --filesystem="$build_dir" \
-    org.blender.Blender --background --factory-startup --python-exit-code 1 \
-    --python tools/build_detailed_driver.py -- \
-    --model "$build_dir/HairSample_${sample}.vrm" \
-    --textures "$build_dir/${gender}_textures" \
-    --output "$build_dir/driver_${gender}" \
-    --gender "$gender"
-done
+# Male: default CC0 HairSample behavior, made explicit here.
+python3 tools/prepare_driver_textures.py \
+  --vrm "$build_dir/HairSample_Male.vrm" \
+  --output "$build_dir/male_textures" \
+  --gender male --source-profile hairsample
+flatpak run --filesystem="$PWD" --filesystem="$build_dir" \
+  org.blender.Blender --background --factory-startup --python-exit-code 1 \
+  --python tools/build_detailed_driver.py -- \
+  --model "$build_dir/HairSample_Male.vrm" \
+  --textures "$build_dir/male_textures" \
+  --output "$build_dir/driver_male" \
+  --gender male --source-profile hairsample
 
-# Install only after both fresh outputs pass structural/geometry/license checks.
-python3 tools/validate_driver_glb.py --directory "$build_dir"
+# Female: exact hash/license-checked waitress, with source colors preserved.
+python3 tools/prepare_driver_textures.py \
+  --vrm "$build_dir/AvatarSample_B_Waitress.vrm" \
+  --output "$build_dir/female_textures" \
+  --gender female --source-profile waitress
+flatpak run --filesystem="$PWD" --filesystem="$build_dir" \
+  org.blender.Blender --background --factory-startup --python-exit-code 1 \
+  --python tools/build_detailed_driver.py -- \
+  --model "$build_dir/AvatarSample_B_Waitress.vrm" \
+  --textures "$build_dir/female_textures" \
+  --output "$build_dir/driver_female" \
+  --gender female --source-profile waitress
+
+# Install only after both fresh outputs pass their explicit profile checks.
+python3 tools/validate_driver_glb.py \
+  --directory "$build_dir" --female-profile waitress
 cp "$build_dir/driver_female.glb" assets/models/driver_female.glb
 cp "$build_dir/driver_male.glb" assets/models/driver_male.glb
-python3 tools/validate_driver_glb.py --directory assets/models
+python3 tools/validate_driver_glb.py \
+  --directory assets/models --female-profile waitress
 godot --headless --path . --import
 printf 'Editable Blender scenes and previews retained in %s\n' "$build_dir"
 ```
 
-Each Blender run also saves an editable `.blend` and full-body/face verification renders beside its temporary GLB. The fetch script verifies the pinned SHA-256 hashes and embedded CC0 metadata before any source is used. A fresh build directory and `set -e` prevent failed builds from copying stale outputs. Triangle order can vary between Blender exports, so `tools/validate_driver_glb.py` checks the GLB structure, embedded textures, metadata, and geometry counts instead of requiring byte-identical output hashes.
+Each Blender run also saves an editable `.blend` and full-body/face verification renders beside its temporary GLB. The fetch script verifies the pinned CC0 inputs. Both waitress preparation and modeling independently check the exact source byte count, SHA-256, exporter, geometry, and embedded custom-license fields; waitress mode skips all hair/iris recoloring and retains full racing sleeves. The builder also supports rigs without distal `*_end` bones by using the current bone tail.
+
+Always pass `--female-profile waitress` when validating the current assets. The validator's default female profile intentionally remains the legacy CC0 HairSample build, so the two licenses cannot be silently interchanged. A fresh build directory and `set -e` prevent failed builds from copying stale outputs. Triangle order and exported hashes can vary between Blender versions, so the validator checks GLB structure, embedded textures, exact source metadata, and geometry counts instead of requiring byte-identical output hashes.
+
+### Rebuild the standing menu variant
+
+The menu builder requires the same exact reviewed VRM and accepts only body/outfit subdivision level 2. It writes the GLB, editable Blender scenes, extracted source textures, and optional verification renders beside the chosen output base. The seated racing GLB is explicitly protected from accidental overwrite.
+
+```bash
+flatpak run --filesystem=/home/tobiashl/Downloads \
+  --filesystem=/tmp/waitress-menu --filesystem="$PWD" \
+  org.blender.Blender --background --factory-startup --python-exit-code 1 \
+  --python tools/build_waitress_menu.py -- \
+  --model /home/tobiashl/Downloads/7265091713522225902.vrm \
+  --output /tmp/waitress-menu/driver_female_menu \
+  --body-subdivision 2 --views full,body,face,side
+
+python3 tools/validate_waitress_menu.py \
+  --model /tmp/waitress-menu/driver_female_menu.glb
+# Install only after validation succeeds:
+cp /tmp/waitress-menu/driver_female_menu.glb assets/models/driver_female_menu.glb
+godot --headless --path . --import
+```
+
+The validator traverses the actual scene graph and ancestor transforms, rejects unreferenced nodes/meshes and skins/animations, checks full-resolution embedded textures and metadata, verifies import fidelity/LOD settings, and pins the seated asset hash. The menu import uses uncompressed embedded textures with LOD generation disabled.
 
 ## Run
 
@@ -126,22 +182,21 @@ godot --path .
 ## Controls
 
 - **Z / C** in the menu: previous / next car (or click a car card)
-- **Q / E** in the menu: previous / next driver
-- **1 / 2 / 3** in the menu: quick-start Alpine, Canyon, or Rally with the selected car
+- **1 / 2 / 3 / 4** in the menu: quick-start Alpine, Canyon, Rally, or Handling Lab with the selected car
 - **W** or **Up arrow**: accelerate
 - **S**, **Down arrow**, or **Space**: brake / reverse
-- **W + S**, **W + Space**, **Up + Down**, or **Up + Space**: handbrake drift
+- **Space / assigned brake while steering**: small controlled slide; **W + Space** and **W + S** also work
 - **A, D** or **Left, Right arrows**: steer
 - **R**: restart the race
-- **Esc**: return to the car/driver/track menu
+- **Esc**: return to the car/track menu
 
 ### Changing controls
 
 Open **Controls** in the start menu to rebind each displayed key slot for acceleration, braking/reverse, steering, and restart. Click a key button and press its replacement; **Esc** cancels the pending change and always remains the fixed menu/back key. Duplicate assignments and modifier-only keys are rejected with an explanation. **Reset defaults** restores the complete default layout, including **Space** as an alternative brake.
 
-Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Drifting always uses the currently assigned accelerate and brake actions together.
+Changes are applied to the InputMap and the HUD hint immediately and are saved in `user://controls.cfg`. Sliding uses the currently assigned brake and steering actions; accelerate+brake remains an optional way to request the same controlled slide.
 
-The guardrails keep the car on the elevated track, including during drifts and wall impacts. Pass all three checkpoints and cross the checkered start/finish line to complete a lap.
+Natural banks and the continuous terrain provide containment during slides and wall impacts without visible guardrails. Pass all three checkpoints and cross the checkered start/finish line to complete a lap.
 
 ## Native Linux build
 

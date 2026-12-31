@@ -1,7 +1,9 @@
 """Create the original Basic Racer race car and shared Blender modeling helpers.
 
-The detailed CC0-based drivers are built separately by build_detailed_driver.py;
-this script intentionally does not overwrite them. Run from the repository root:
+The active waitress and legacy male asset are built separately by
+build_detailed_driver.py using their explicit source profiles. Only the waitress
+is offered by the game. This script intentionally does not overwrite either asset.
+Run from the repository root:
     flatpak run --filesystem="$PWD" org.blender.Blender \
         --background --factory-startup --python-exit-code 1 \
         --python tools/create_models.py

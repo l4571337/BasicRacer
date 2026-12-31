@@ -1,5 +1,7 @@
-"""Extract, optimize, and recolor embedded textures from a CC0 VRoid VRM.
+"""Extract and optimize embedded textures from an approved VRoid VRM.
 
+The default HairSample profile retains its original recoloring behavior. The
+explicit waitress profile is hash-checked and preserves all source colors.
 Requires Pillow (Debian/Ubuntu package: python3-pil). The resulting mapping.json
 is consumed by build_detailed_driver.py; the game itself needs no Python packages.
 """
@@ -8,14 +10,19 @@ import argparse
 import io
 import json
 import struct
+import sys
 from pathlib import Path
 
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from waitress_source import validate_waitress_source
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--vrm", required=True)
 parser.add_argument("--output", required=True)
 parser.add_argument("--gender", choices=("female", "male"), required=True)
+parser.add_argument("--source-profile", choices=("hairsample", "waitress"), default="hairsample")
 args = parser.parse_args()
 
 source = Path(args.vrm)
@@ -27,9 +34,15 @@ if data[:4] != b"glTF":
 json_length = struct.unpack_from("<I", data, 12)[0]
 doc = json.loads(data[20:20 + json_length])
 meta = doc.get("extensions", {}).get("VRM", {}).get("meta", {})
-if meta.get("licenseName") != "CC0":
-    raise RuntimeError("Refusing unclear driver license in " + str(source))
-print("VALIDATED_CC0_SOURCE", meta.get("title", str(source)))
+waitress = args.source_profile == "waitress"
+if waitress:
+    if args.gender != "female":
+        raise RuntimeError("The waitress source profile is only valid for the female driver")
+    validate_waitress_source(source)
+else:
+    if meta.get("licenseName") != "CC0":
+        raise RuntimeError("Refusing unclear driver license in " + str(source))
+    print("VALIDATED_CC0_SOURCE", meta.get("title", str(source)))
 bin_header = 20 + json_length
 bin_length, bin_type = struct.unpack_from("<II", data, bin_header)
 if bin_type != 0x004E4942:
@@ -98,7 +111,33 @@ def recolor_female_iris(image):
     return Image.merge("HSV", (hue, saturation, value)).convert("RGBA")
 
 
+def material_texture_roles(document):
+    """Map generic image names to their material and texture-slot roles."""
+    roles = {}
+    for material in document.get("materials", []):
+        material_name = material.get("name", "")
+        pbr = material.get("pbrMetallicRoughness", {})
+        slots = (
+            ("base", pbr.get("baseColorTexture")),
+            ("normal", material.get("normalTexture")),
+            ("emissive", material.get("emissiveTexture")),
+            ("occlusion", material.get("occlusionTexture")),
+            ("metallicRoughness", pbr.get("metallicRoughnessTexture")),
+        )
+        for role, info in slots:
+            if not info or "index" not in info:
+                continue
+            texture = document["textures"][info["index"]]
+            if "source" not in texture:
+                continue
+            roles.setdefault(texture["source"], set()).add((material_name, role))
+    return roles
+
+
+material_roles = material_texture_roles(doc) if waitress else {}
 mapping = {}
+if waitress:
+    print("PRESERVED_SOURCE_COLORS hair irises face and body")
 for index, image_info in enumerate(doc.get("images", [])):
     name = image_info.get("name", "image_%02d" % index)
     if "bufferView" not in image_info or name == "Thumbnail":
@@ -109,17 +148,31 @@ for index, image_info in enumerate(doc.get("images", [])):
     image = Image.open(io.BytesIO(raw)).convert("RGBA")
     original_size = len(raw)
 
-    is_hair = "Hair_00" in name and not any(token in name for token in ("_nml", "_spe", "Matcap"))
-    if is_hair:
-        image = recolor_hair(image, args.gender)
-    if args.gender == "female" and ("EyeIris" in name or "EyeExtra" in name):
-        image = recolor_female_iris(image)
+    if not waitress:
+        is_hair = "Hair_00" in name and not any(token in name for token in ("_nml", "_spe", "Matcap"))
+        if is_hair:
+            image = recolor_hair(image, args.gender)
+        if args.gender == "female" and ("EyeIris" in name or "EyeExtra" in name):
+            image = recolor_female_iris(image)
 
     maximum = max(image.size)
-    if maximum > 1024 and any(token in name for token in ("Body", "Tops", "Bottoms", "Shoes")):
-        image = image.resize((1024, 1024), Image.Resampling.LANCZOS)
-    if maximum > 512 and ("_nml" in name or "Normal" in name):
-        image = image.resize((512, 512), Image.Resampling.LANCZOS)
+    if waitress:
+        roles = material_roles.get(index, set())
+        role_materials = " ".join(material for material, role in roles)
+        role_names = {role for material, role in roles}
+        garment_map = any(token in role_materials for token in ("Body", "Tops", "Bottoms", "Shoes"))
+        if maximum > 1024 and garment_map:
+            image.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+        # Keep the hair normal at its original 512x1024 resolution. Only the
+        # larger body/face normals need reduction for this static game driver.
+        detail_normal = "normal" in role_names and any(token in role_materials for token in ("Body", "Face"))
+        if maximum > 512 and detail_normal:
+            image.thumbnail((512, 512), Image.Resampling.LANCZOS)
+    else:
+        if maximum > 1024 and any(token in name for token in ("Body", "Tops", "Bottoms", "Shoes")):
+            image = image.resize((1024, 1024), Image.Resampling.LANCZOS)
+        if maximum > 512 and ("_nml" in name or "Normal" in name):
+            image = image.resize((512, 512), Image.Resampling.LANCZOS)
 
     path = output / (name + ".png")
     image.save(path, optimize=True)

@@ -1,14 +1,17 @@
-"""Build one detailed, seated Basic Racer driver from a CC0 VRoid VRM.
+"""Build one detailed, seated Basic Racer driver from an approved VRoid VRM.
 
 Run with Blender after prepare_driver_textures.py. --output is a file prefix:
 the script writes <output>.glb, <output>.blend, and two verification renders.
+The default source profile is CC0 HairSample; --source-profile waitress selects
+only the exact hash-checked, user-supplied waitress model and preserves its colors.
 Example:
     flatpak run --filesystem="$PWD" --filesystem=/tmp/racer-drivers \
         org.blender.Blender --background --factory-startup --python-exit-code 1 \
         --python tools/build_detailed_driver.py -- \
-        --model /tmp/racer-drivers/HairSample_Female.vrm \
+        --model /tmp/racer-drivers/AvatarSample_B_Waitress.vrm \
         --textures /tmp/racer-drivers/female_textures \
-        --output /tmp/racer-drivers/driver_female --gender female
+        --output /tmp/racer-drivers/driver_female --gender female \
+        --source-profile waitress
 """
 
 import argparse
@@ -25,12 +28,14 @@ from mathutils import Vector, Matrix
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS_DIR)
 import create_models as utils
+from waitress_source import validate_waitress_source
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--model", required=True)
 parser.add_argument("--textures", required=True)
 parser.add_argument("--output", required=True)
 parser.add_argument("--gender", choices=("female", "male"), required=True)
+parser.add_argument("--source-profile", choices=("hairsample", "waitress"), default="hairsample")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 female = args.gender == "female"
 label = "Female" if female else "Male"
@@ -49,12 +54,30 @@ def validate_cc0_source(path):
     print("VALIDATED_CC0_SOURCE", meta.get("title", path))
 
 
-validate_cc0_source(args.model)
+if args.source_profile == "waitress":
+    if not female:
+        raise RuntimeError("The waitress source profile is only valid for the female driver")
+    source_metadata = validate_waitress_source(args.model)
+else:
+    validate_cc0_source(args.model)
+    source_metadata = {
+        "reference": "VRoid HairSample_" + label + " (CC0)",
+        "reference_url": "https://github.com/madjin/vrm-samples",
+    }
+
+
+def apply_source_metadata(node):
+    node["avatar_type"] = args.gender
+    node["adult_age"] = 21
+    for key, value in source_metadata.items():
+        node[key] = value
+
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=args.model)
 scene = bpy.context.scene
 
-# Replace the embedded textures with optimized and recolored versions.
+# Replace the embedded textures with optimized versions from the selected profile.
 with open(os.path.join(args.textures, "mapping.json"), "r", encoding="utf-8") as handle:
     texture_mapping = json.load(handle)
 for old_image in list(bpy.data.images):
@@ -143,9 +166,11 @@ for prefix in ("L", "R"):
 
 def rotate_joint(bone_name, child_name, direction, verbose=False):
     pose_bone = armature.pose.bones[bone_name]
-    child = armature.pose.bones[child_name]
+    child = armature.pose.bones.get(child_name)
     rest_head = pose_bone.bone.head_local.copy()
-    rest_child = child.bone.head_local.copy()
+    # Some VRoid rigs omit distal *_end nodes. In that case the current bone's
+    # tail is the same distal endpoint; existing child-based posing is unchanged.
+    rest_child = child.bone.head_local.copy() if child is not None else pose_bone.bone.tail_local.copy()
     rest_vector = rest_child - rest_head
     length = rest_vector.length
     current_head = pose_bone.head.copy()
@@ -159,12 +184,13 @@ def rotate_joint(bone_name, child_name, direction, verbose=False):
         @ pose_bone.bone.matrix_local
     )
     bpy.context.view_layer.update()
-    error = (child.head - target).length
+    endpoint = child.head if child is not None else pose_bone.tail
+    error = (endpoint - target).length
     if error > 0.001:
         raise RuntimeError("Pose joint %s missed target by %f" % (bone_name, error))
     if verbose:
-        print("JOINT", bone_name, "child", tuple(child.head), "target", tuple(target))
-    return child.head.copy()
+        print("JOINT", bone_name, "child", child_name, "endpoint", tuple(endpoint), "target", tuple(target))
+    return endpoint.copy()
 
 
 joint_positions = {}
@@ -284,7 +310,7 @@ for side, prefix in ((-1.0, "L"), (1.0, "R")):
     shoulder = points["shoulder"]
     elbow = points["elbow"]
     wrist = points["wrist"]
-    if female:
+    if female and args.source_profile == "hairsample":
         sleeve_start = shoulder.lerp(elbow, -0.05)
         sleeve_end = shoulder.lerp(elbow, 0.60)
         limb_mesh("ShortSleeve_" + prefix, sleeve_start, sleeve_end, 0.056, 0.047, materials["suit"])
@@ -310,10 +336,7 @@ scale = 0.95 if female else 0.90
 normalization = utils.empty("Driver" + label)
 normalization.scale = (scale, scale, scale)
 normalization.location = -hips * scale + Vector((0.0, 0.06, 0.01))
-normalization["avatar_type"] = args.gender
-normalization["adult_age"] = 21
-normalization["reference"] = "VRoid HairSample_" + label + " (CC0)"
-normalization["reference_url"] = "https://github.com/madjin/vrm-samples"
+apply_source_metadata(normalization)
 for obj in list(scene.objects):
     if obj != normalization and obj.parent is None:
         obj.parent = normalization
@@ -337,10 +360,7 @@ for obj in originals:
 
 joined = utils.join_objects(static_objects, "Driver" + label + "Mesh")
 root = utils.empty("Driver" + label)
-root["avatar_type"] = args.gender
-root["adult_age"] = 21
-root["reference"] = "VRoid HairSample_" + label + " (CC0)"
-root["reference_url"] = "https://github.com/madjin/vrm-samples"
+apply_source_metadata(root)
 joined.parent = root
 bpy.context.view_layer.objects.active = joined
 joined.select_set(True)
