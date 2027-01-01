@@ -193,6 +193,8 @@ func record_telemetry(frame: int) -> void:
         "longitudinal_acceleration": car._longitudinal_acceleration,
         "lateral_acceleration": car._lateral_acceleration,
         "roll": car._body_visuals.rotation.z,
+        "load_distribution": car.get_load_distribution(),
+        "deceleration_assist": car._deceleration_assist,
         "collisions": collisions,
     }
     telemetry_file.store_line(JSON.stringify(sample))

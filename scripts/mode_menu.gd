@@ -2,10 +2,13 @@ class_name ModeMenu
 extends Control
 
 signal story_selected
+signal alternative_story_selected
 signal racing_selected
 signal controls_selected
 
+var _panel: PanelContainer
 var _story_button: Button
+var _alternative_story_button: Button
 var _racing_button: Button
 var _controls_button: Button
 var _story_status: Label
@@ -31,6 +34,7 @@ func _build_page() -> void:
 
     var panel: PanelContainer = PanelContainer.new()
     panel.name = "ModePanel"
+    _panel = panel
     panel.custom_minimum_size = Vector2(920.0, 520.0)
     var panel_style: StyleBoxFlat = _panel_style(Color("182634"), Color("5f7d92"), 14)
     panel_style.set_content_margin_all(30.0)
@@ -58,6 +62,17 @@ func _build_page() -> void:
     _style_button(_story_button, Color("38566f"), Color("f2c14e"))
     _story_button.pressed.connect(story_selected.emit)
     modes.add_child(_story_button)
+
+    _alternative_story_button = Button.new()
+    _alternative_story_button.name = "AlternativeStoryButton"
+    _alternative_story_button.text = "ALTERNATIVE STORY\nVisual novel • The canyon challenge"
+    _alternative_story_button.custom_minimum_size = Vector2(400.0, 132.0)
+    _alternative_story_button.add_theme_font_size_override("font_size", 23)
+    _alternative_story_button.tooltip_text = "Show or hide this story under Controls."
+    _style_button(_alternative_story_button, Color("4c466f"), Color("c7b9ff"))
+    _alternative_story_button.pressed.connect(alternative_story_selected.emit)
+    _alternative_story_button.visible = false
+    modes.add_child(_alternative_story_button)
 
     _racing_button = Button.new()
     _racing_button.name = "RacingModeButton"
@@ -104,6 +119,27 @@ func set_story_completed(completed: bool) -> void:
     else:
         _story_button.text = "STORY MODE\nVisual novel • Mina's first run"
         _story_status.text = "Meet Mina in a short visual novel and earn her Alpine Ring invitation."
+
+
+func set_alternative_story_visible(show_alternative: bool) -> void:
+    if _alternative_story_button == null:
+        return
+    _alternative_story_button.visible = show_alternative
+    _panel.custom_minimum_size.x = 1180.0 if show_alternative else 920.0
+    var button_width: float = 360.0 if show_alternative else 400.0
+    var font_size: int = 18 if show_alternative else 23
+    for button in [_story_button, _alternative_story_button, _racing_button]:
+        button.custom_minimum_size.x = button_width
+        button.add_theme_font_size_override("font_size", font_size)
+
+
+func set_alternative_story_completed(completed: bool) -> void:
+    if _alternative_story_button == null:
+        return
+    if completed:
+        _alternative_story_button.text = "ALTERNATIVE STORY\nCanyon challenge ready • Race or replay"
+    else:
+        _alternative_story_button.text = "ALTERNATIVE STORY\nVisual novel • The canyon challenge"
 
 
 func focus_default() -> void:

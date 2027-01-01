@@ -32,12 +32,14 @@ var _checkpoints: Array[bool] = [false, false, false]
 var _previous_progress: float = RaceTrack.START_PROGRESS
 var _camera_look_target: Vector3 = Vector3.ZERO
 var _skip_camera_update: bool = false
+var _handling_steering_overrides: Dictionary = {}
 
 
 func _ready() -> void:
     get_viewport().msaa_3d = Viewport.MSAA_4X
-    control_bindings = ControlBindings.new()
-    control_bindings.load_from_disk()
+    if control_bindings == null:
+        control_bindings = ControlBindings.new()
+        control_bindings.load_from_disk()
     _setup_input()
     best_times = BestTimes.new()
     _build_environment()
@@ -61,6 +63,9 @@ func _ready() -> void:
     menu.track_selected.connect(start_race)
     menu.car_selected.connect(_on_car_selected)
     menu.controls_changed.connect(_on_controls_changed)
+    menu.handling_steering_changed.connect(_on_handling_steering_changed)
+    menu.handling_steering_reset.connect(_on_handling_steering_reset)
+    menu.resume_requested.connect(resume_handling_test)
     add_child(menu)
 
     restart_race()
@@ -104,6 +109,27 @@ func _on_controls_changed() -> void:
 func _on_car_selected(car_style: int) -> void:
     current_car_style = car_style
     car.set_car_style(car_style)
+    _apply_current_steering()
+    _update_hud()
+
+
+func _on_handling_steering_changed(angle_degrees: float) -> void:
+    if current_track_type != RaceTrack.TrackType.HANDLING:
+        return
+    var clamped_angle: float = clampf(
+        angle_degrees, RacerCar.TEST_STEERING_MIN_DEG, RacerCar.TEST_STEERING_MAX_DEG
+    )
+    _handling_steering_overrides[current_car_style] = clamped_angle
+    car.set_handling_steering_degrees(clamped_angle)
+    _update_hud()
+
+
+func _on_handling_steering_reset() -> void:
+    if current_track_type != RaceTrack.TrackType.HANDLING:
+        return
+    _handling_steering_overrides.erase(current_car_style)
+    car.reset_handling_steering()
+    _sync_handling_steering_menu()
     _update_hud()
 
 
@@ -117,6 +143,7 @@ func start_race(track_type: int) -> void:
         _replace_track(track_type)
     if car.car_style != current_car_style:
         car.set_car_style(current_car_style)
+    _apply_current_steering()
 
     restart_race()
     race_active = true
@@ -135,12 +162,66 @@ func show_mode_menu() -> void:
 
 
 func show_track_menu() -> void:
+    var handling_lab: bool = (
+        current_track_type == RaceTrack.TrackType.HANDLING
+        and track != null
+        and track.is_handling_lab()
+    )
     race_active = false
     car.set_physics_process(false)
-    car.reset_to(car.global_transform)
+    if not handling_lab:
+        car.reset_to(car.global_transform)
+    # The live lab menu freezes the current dynamic state for Resume. Other
+    # tracks retain their original stopped-car menu behavior.
     _release_driving_inputs()
     hud_layer.visible = false
+    _sync_handling_steering_menu()
     menu.open_menu()
+
+
+func resume_handling_test() -> void:
+    if current_track_type != RaceTrack.TrackType.HANDLING or track == null or not track.is_handling_lab():
+        return
+    _apply_current_steering()
+    _release_driving_inputs()
+    race_active = true
+    hud_layer.visible = true
+    menu.close_menu()
+    car.set_physics_process(true)
+    _update_hud()
+
+
+func _apply_current_steering() -> void:
+    var handling_lab: bool = (
+        current_track_type == RaceTrack.TrackType.HANDLING
+        and track != null
+        and track.is_handling_lab()
+    )
+    car.set_handling_test_active(handling_lab)
+    if handling_lab:
+        car.set_handling_steering_degrees(_current_handling_steering_degrees())
+    _sync_handling_steering_menu()
+
+
+func _current_handling_steering_degrees() -> float:
+    if _handling_steering_overrides.has(current_car_style):
+        return float(_handling_steering_overrides[current_car_style])
+    return car.get_standard_steering_degrees()
+
+
+func _sync_handling_steering_menu() -> void:
+    if menu == null or car == null:
+        return
+    var handling_lab: bool = (
+        current_track_type == RaceTrack.TrackType.HANDLING
+        and track != null
+        and track.is_handling_lab()
+    )
+    menu.set_handling_steering_context(
+        handling_lab,
+        _current_handling_steering_degrees(),
+        car.get_standard_steering_degrees()
+    )
 
 
 func _replace_track(track_type: int) -> void:
@@ -448,7 +529,11 @@ func _update_hud() -> void:
     if surface_label != null:
         surface_label.visible = handling_lab and car != null
         if handling_lab and car != null:
-            surface_label.text = "Surface: " + car.get_surface_name()
+            surface_label.text = "Surface: %s  |  Steering: %.1f° (default %.1f°)" % [
+                car.get_surface_name(),
+                car.get_handling_steering_degrees(),
+                car.get_standard_steering_degrees(),
+            ]
     if time_label != null:
         time_label.text = "No lap timer" if handling_lab else "Time " + BestTimes.format_time(race_time)
     if last_lap_label != null:

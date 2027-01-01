@@ -26,6 +26,7 @@ const ADVANCE_FALLBACK_KEYS: Array[int] = [KEY_ENTER, KEY_E, KEY_F, KEY_G, KEY_H
 
 var save_path: String = "user://controls.cfg"
 var _keys: Dictionary = {}
+var _show_alternative_story: bool = false
 
 
 func _init() -> void:
@@ -34,6 +35,15 @@ func _init() -> void:
 
 func reset_defaults() -> void:
     _keys = DEFAULT_KEYS.duplicate(true)
+    _show_alternative_story = false
+
+
+func is_alternative_story_visible() -> bool:
+    return _show_alternative_story
+
+
+func set_alternative_story_visible(value: bool) -> void:
+    _show_alternative_story = value
 
 
 func get_keys(action: String) -> Array:
@@ -95,6 +105,7 @@ func save_to_disk() -> Error:
     var config: ConfigFile = ConfigFile.new()
     for action in ACTIONS:
         config.set_value("bindings", action, get_keys(action))
+    config.set_value("story", "show_alternative", _show_alternative_story)
     return config.save(save_path)
 
 
@@ -103,6 +114,10 @@ func load_from_disk() -> void:
     var config: ConfigFile = ConfigFile.new()
     if config.load(save_path) != OK:
         return
+
+    var stored_story_visibility: Variant = config.get_value("story", "show_alternative", false)
+    if typeof(stored_story_visibility) == TYPE_BOOL:
+        _show_alternative_story = stored_story_visibility
 
     var candidate: Dictionary = DEFAULT_KEYS.duplicate(true)
     var has_valid_advance: bool = false
@@ -128,7 +143,8 @@ func load_from_disk() -> void:
     if _has_conflicts(candidate) and not has_valid_advance:
         _use_available_advance_key(candidate)
     if _has_conflicts(candidate):
-        reset_defaults()
+        # Invalid key bindings must not discard an otherwise valid story preference.
+        _keys = DEFAULT_KEYS.duplicate(true)
         return
     _keys = candidate
 

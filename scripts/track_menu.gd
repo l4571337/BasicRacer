@@ -4,6 +4,9 @@ extends CanvasLayer
 signal track_selected(track_type: int)
 signal car_selected(car_style: int)
 signal controls_changed
+signal handling_steering_changed(angle_degrees: float)
+signal handling_steering_reset
+signal resume_requested
 
 enum MenuPage { MODE, RACE, CONTROLS, STORY }
 
@@ -24,6 +27,15 @@ var _mode_select_button: Button
 var _binding_buttons: Dictionary = {}
 var _binding_status: Label
 var _back_controls_button: Button
+var _alternative_story_checkbox: CheckBox
+var _handling_steering_panel: PanelContainer
+var _handling_steering_slider: HSlider
+var _handling_steering_value_label: Label
+var _handling_steering_default_label: Label
+var _handling_steering_car_label: Label
+var _handling_steering_active: bool = false
+var _handling_steering_value: float = 35.0
+var _handling_steering_default: float = 35.0
 var _waiting_action: String = ""
 var _waiting_slot: int = -1
 
@@ -52,7 +64,55 @@ func open_menu() -> void:
     _show_race_page()
 
 
+func set_handling_steering_context(active: bool, value_degrees: float, default_degrees: float) -> void:
+    _handling_steering_active = active
+    _handling_steering_value = clampf(value_degrees, RacerCar.TEST_STEERING_MIN_DEG, RacerCar.TEST_STEERING_MAX_DEG)
+    _handling_steering_default = clampf(default_degrees, RacerCar.TEST_STEERING_MIN_DEG, RacerCar.TEST_STEERING_MAX_DEG)
+    _sync_handling_steering_panel()
+
+
+func _sync_handling_steering_panel() -> void:
+    if _handling_steering_panel == null:
+        return
+    _handling_steering_panel.visible = _handling_steering_active
+    _driver_preview.visible = not _handling_steering_active
+    _handling_steering_slider.set_value_no_signal(_handling_steering_value)
+    _handling_steering_value_label.text = "%.1f°" % _handling_steering_value
+    _handling_steering_default_label.text = "Car default: %.1f°" % _handling_steering_default
+    _handling_steering_car_label.text = CarCatalog.get_car_name(selected_car_style).to_upper()
+    _driver_preview.set_preview_active(
+        visible and _active_page == MenuPage.RACE and not _handling_steering_active
+    )
+
+
+func _on_handling_steering_slider_changed(value: float) -> void:
+    if not _handling_steering_active:
+        return
+    _handling_steering_value = value
+    _handling_steering_value_label.text = "%.1f°" % value
+    handling_steering_changed.emit(value)
+
+
+func _on_handling_steering_reset_pressed() -> void:
+    if _handling_steering_active:
+        handling_steering_reset.emit()
+
+
+func _on_handling_resume_pressed() -> void:
+    if _handling_steering_active:
+        resume_requested.emit()
+
+
 func open_story() -> void:
+    _story_page.set_story_variant(StoryMode.StoryVariant.ORIGINAL)
+    visible = true
+    _show_story_page()
+
+
+func open_alternative_story() -> void:
+    if not control_bindings.is_alternative_story_visible():
+        return
+    _story_page.set_story_variant(StoryMode.StoryVariant.ALTERNATIVE)
     visible = true
     _show_story_page()
 
@@ -82,6 +142,7 @@ func _show_mode_page() -> void:
     _cancel_rebinding()
     _hide_pages()
     _active_page = MenuPage.MODE
+    _sync_alternative_story_visibility()
     _mode_page.visible = true
     _driver_preview.set_preview_active(false)
     if visible:
@@ -93,8 +154,10 @@ func _show_race_page() -> void:
     _hide_pages()
     _active_page = MenuPage.RACE
     _race_center.visible = true
-    _driver_preview.set_preview_active(visible)
-    if visible and _first_button != null:
+    _sync_handling_steering_panel()
+    if visible and _handling_steering_active and _handling_steering_slider != null:
+        _handling_steering_slider.grab_focus()
+    elif visible and _first_button != null:
         _first_button.grab_focus()
 
 
@@ -132,7 +195,10 @@ func _leave_controls_page() -> void:
 
 
 func _on_story_completed() -> void:
-    _mode_page.set_story_completed(true)
+    if _story_page.get_story_variant() == StoryMode.StoryVariant.ALTERNATIVE:
+        _mode_page.set_alternative_story_completed(true)
+    else:
+        _mode_page.set_story_completed(true)
 
 
 func _input(event: InputEvent) -> void:
@@ -146,6 +212,15 @@ func _input(event: InputEvent) -> void:
             _cancel_rebinding()
         else:
             _assign_waiting_key(event.physical_keycode)
+        get_viewport().set_input_as_handled()
+        return
+
+    if (
+        _active_page == MenuPage.RACE
+        and _handling_steering_active
+        and event.physical_keycode == KEY_ESCAPE
+    ):
+        resume_requested.emit()
         get_viewport().set_input_as_handled()
         return
 
@@ -200,6 +275,7 @@ func _select_car(car_style: int) -> void:
         return
     selected_car_style = car_style
     _update_car_buttons()
+    _sync_handling_steering_panel()
     car_selected.emit(car_style)
 
 
@@ -249,6 +325,7 @@ func _build_menu() -> void:
     add_child(_mode_page)
     _mode_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _mode_page.story_selected.connect(open_story)
+    _mode_page.alternative_story_selected.connect(open_alternative_story)
     _mode_page.racing_selected.connect(open_menu)
     _mode_page.controls_selected.connect(_show_controls_page)
     _mode_page.visible = false
@@ -302,6 +379,7 @@ func _build_menu() -> void:
     _driver_preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
     _driver_preview.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
     content.add_child(_driver_preview)
+    _build_handling_steering_panel(content)
 
     var choices: VBoxContainer = VBoxContainer.new()
     choices.add_theme_constant_override("separation", 6)
@@ -404,6 +482,80 @@ func _build_menu() -> void:
     _story_page.close_story()
 
 
+func _build_handling_steering_panel(content: HBoxContainer) -> void:
+    _handling_steering_panel = PanelContainer.new()
+    _handling_steering_panel.name = "HandlingSteeringPanel"
+    _handling_steering_panel.custom_minimum_size = Vector2(360.0, 520.0)
+    _handling_steering_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+    _handling_steering_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+    var panel_style: StyleBoxFlat = StyleBoxFlat.new()
+    panel_style.bg_color = Color("102b3a")
+    panel_style.border_color = Color("f2c14e")
+    panel_style.set_border_width_all(2)
+    panel_style.set_corner_radius_all(12)
+    panel_style.set_content_margin_all(20.0)
+    _handling_steering_panel.add_theme_stylebox_override("panel", panel_style)
+    _handling_steering_panel.visible = false
+    content.add_child(_handling_steering_panel)
+
+    var columns: VBoxContainer = VBoxContainer.new()
+    columns.alignment = BoxContainer.ALIGNMENT_CENTER
+    columns.add_theme_constant_override("separation", 14)
+    _handling_steering_panel.add_child(columns)
+    _add_label(columns, "LIVE STEERING TEST", 24, Color.WHITE)
+    _handling_steering_car_label = _add_label(columns, "", 18, Color("fff3b0"))
+    _handling_steering_car_label.name = "HandlingSteeringCar"
+    _handling_steering_value_label = _add_label(columns, "", 48, Color("f2c14e"))
+    _handling_steering_value_label.name = "HandlingSteeringValue"
+
+    _handling_steering_slider = HSlider.new()
+    _handling_steering_slider.name = "HandlingSteeringSlider"
+    _handling_steering_slider.min_value = RacerCar.TEST_STEERING_MIN_DEG
+    _handling_steering_slider.max_value = RacerCar.TEST_STEERING_MAX_DEG
+    _handling_steering_slider.step = 0.5
+    _handling_steering_slider.custom_minimum_size = Vector2(300.0, 42.0)
+    _handling_steering_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _handling_steering_slider.tooltip_text = "Use the mouse or arrow keys to adjust in 0.5-degree steps."
+    _handling_steering_slider.value_changed.connect(_on_handling_steering_slider_changed)
+    columns.add_child(_handling_steering_slider)
+
+    var range_row: HBoxContainer = HBoxContainer.new()
+    columns.add_child(range_row)
+    var minimum_label: Label = _add_label(range_row, "20°", 14, Color("b9cbd8"))
+    minimum_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+    minimum_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    var maximum_label: Label = _add_label(range_row, "50°", 14, Color("b9cbd8"))
+    maximum_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    maximum_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _handling_steering_default_label = _add_label(columns, "", 16, Color("d5e2eb"))
+    _handling_steering_default_label.name = "HandlingSteeringDefault"
+
+    var reset_button: Button = Button.new()
+    reset_button.name = "HandlingSteeringReset"
+    reset_button.text = "Reset to car default"
+    reset_button.custom_minimum_size = Vector2(280.0, 44.0)
+    _style_menu_button(reset_button, 17)
+    reset_button.pressed.connect(_on_handling_steering_reset_pressed)
+    columns.add_child(reset_button)
+    var resume_button: Button = Button.new()
+    resume_button.name = "HandlingSteeringResume"
+    resume_button.text = "Resume test (Esc)"
+    resume_button.custom_minimum_size = Vector2(280.0, 44.0)
+    _style_menu_button(resume_button, 17)
+    resume_button.pressed.connect(_on_handling_resume_pressed)
+    columns.add_child(resume_button)
+
+    var explanation: Label = _add_label(
+        columns,
+        "Session only • physics + visible front wheels\nNormal tracks always use catalog defaults.",
+        14,
+        Color("b9cbd8")
+    )
+    explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    explanation.custom_minimum_size.x = 280.0
+    _sync_handling_steering_panel()
+
+
 func _build_controls_page() -> void:
     _controls_center = CenterContainer.new()
     add_child(_controls_center)
@@ -465,6 +617,21 @@ func _build_controls_page() -> void:
         var spacer: Control = Control.new()
         spacer.custom_minimum_size = Vector2(190.0, 42.0)
         grid.add_child(spacer)
+
+    _alternative_story_checkbox = CheckBox.new()
+    _alternative_story_checkbox.name = "AlternativeStoryVisibilityCheckbox"
+    _alternative_story_checkbox.text = "Show alternative storyline"
+    _alternative_story_checkbox.tooltip_text = "Reveal or hide the separate Canyon Challenge button in the mode menu."
+    _alternative_story_checkbox.button_pressed = control_bindings.is_alternative_story_visible()
+    _alternative_story_checkbox.toggled.connect(_on_alternative_story_toggled)
+    columns.add_child(_alternative_story_checkbox)
+    var story_preference_hint: Label = _add_label(
+        columns,
+        "Reveals a separate Canyon Challenge button in the mode menu. The original story stays available.",
+        14,
+        Color("b9cbd8")
+    )
+    story_preference_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
     _binding_status = _add_label(columns, "", 15, Color("d5e2eb"))
     _binding_status.name = "BindingStatus"
@@ -541,6 +708,30 @@ func _cancel_rebinding() -> void:
         _binding_status.text = "Rebinding cancelled."
 
 
+func _on_alternative_story_toggled(show_alternative: bool) -> void:
+    control_bindings.set_alternative_story_visible(show_alternative)
+    _sync_alternative_story_visibility()
+    var save_error: Error = control_bindings.save_to_disk()
+    controls_changed.emit()
+    if _binding_status == null:
+        return
+    var visibility_text: String = "shown" if show_alternative else "hidden"
+    if save_error == OK:
+        _binding_status.text = "Alternative storyline %s and saved." % visibility_text
+    else:
+        _binding_status.text = "Alternative storyline %s, but saving failed." % visibility_text
+
+
+func _sync_alternative_story_visibility() -> void:
+    var show_alternative: bool = (
+        control_bindings != null and control_bindings.is_alternative_story_visible()
+    )
+    if _alternative_story_checkbox != null:
+        _alternative_story_checkbox.set_pressed_no_signal(show_alternative)
+    if _mode_page != null:
+        _mode_page.set_alternative_story_visible(show_alternative)
+
+
 func _reset_controls() -> void:
     _cancel_rebinding()
     control_bindings.reset_defaults()
@@ -548,7 +739,7 @@ func _reset_controls() -> void:
     controls_changed.emit()
     _refresh_binding_buttons()
     if save_error == OK:
-        _binding_status.text = "Default controls restored and saved."
+        _binding_status.text = "Default controls restored and saved; alternative storyline hidden."
     else:
         _binding_status.text = "Defaults restored, but saving failed."
 
@@ -565,6 +756,7 @@ func _refresh_binding_buttons() -> void:
         var background: Color = Color("6b5b2a") if waiting else Color("274156")
         var border: Color = Color("ffd95a") if waiting else Color("274156")
         button.add_theme_stylebox_override("normal", _button_style(background, border))
+    _sync_alternative_story_visibility()
     if _story_page != null:
         _story_page.refresh_controls()
 
@@ -572,6 +764,8 @@ func _refresh_binding_buttons() -> void:
 func _set_binding_buttons_disabled(disabled: bool) -> void:
     for button in _binding_buttons.values():
         button.disabled = disabled
+    if _alternative_story_checkbox != null:
+        _alternative_story_checkbox.disabled = disabled
 
 
 func _add_label(parent: Container, text: String, font_size: int, color: Color) -> Label:

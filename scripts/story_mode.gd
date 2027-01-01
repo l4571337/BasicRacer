@@ -1,10 +1,13 @@
 class_name StoryMode
 extends Control
 
+enum StoryVariant { ORIGINAL, ALTERNATIVE }
+
 signal race_requested(track_type: int)
 signal exit_requested
 signal completed
 
+const GARAGE_BACKGROUND: Texture2D = preload("res://assets/story/garage_invitation.png")
 const SCENES: Array[Dictionary] = [
     {
         "scene": "garage",
@@ -38,6 +41,39 @@ const SCENES: Array[Dictionary] = [
     },
 ]
 
+const ALTERNATIVE_SCENES: Array[Dictionary] = [
+    {
+        "scene": "garage",
+        "title": "The canyon challenge",
+        "speaker": "Narrator",
+        "text": "After the café closes, Mina finds a stopwatch beside her helmet and the original invitation. A second note challenges her to beat an unnamed rival's canyon record.",
+    },
+    {
+        "scene": "garage",
+        "title": "The canyon challenge",
+        "speaker": "Mina",
+        "text": "No ceremony this time. One rival, one record, and a road I have never raced. I accept.",
+    },
+    {
+        "scene": "canyon",
+        "title": "The old timing road",
+        "speaker": "Narrator",
+        "text": "At dusk, the canyon road stretches toward the old timing tower. The stopwatch starts before Mina reaches the gate.",
+    },
+    {
+        "scene": "canyon",
+        "title": "The old timing road",
+        "speaker": "Mina",
+        "text": "Alternative route: Canyon Sprint. The record is the target—brake before the mesas and trust the rally tires.",
+    },
+    {
+        "scene": "canyon_start",
+        "title": "The challenge gate",
+        "speaker": "Narrator",
+        "text": "The flag rises over the canyon. Mina's challenge race is ready; the old record is waiting.",
+    },
+]
+
 
 class StoryBackdrop:
     extends Control
@@ -60,38 +96,15 @@ class StoryBackdrop:
                 _draw_alpine(false)
             "start":
                 _draw_alpine(true)
+            "canyon":
+                _draw_canyon(false)
+            "canyon_start":
+                _draw_canyon(true)
             _:
                 _draw_garage()
 
     func _draw_garage() -> void:
-        var w: float = size.x
-        var h: float = size.y
-        draw_rect(Rect2(0.0, 0.0, w, h), Color("17283a"))
-        draw_rect(Rect2(0.0, h * 0.68, w, h * 0.32), Color("293e4a"))
-
-        var window: Rect2 = Rect2(w * 0.07, h * 0.11, w * 0.34, h * 0.40)
-        draw_rect(window, Color("8bd3ff"))
-        draw_colored_polygon(PackedVector2Array([
-            Vector2(window.position.x, window.end.y),
-            Vector2(window.position.x + window.size.x * 0.42, window.position.y + window.size.y * 0.30),
-            Vector2(window.position.x + window.size.x * 0.72, window.end.y),
-        ]), Color("657f91"))
-        draw_colored_polygon(PackedVector2Array([
-            Vector2(window.position.x + window.size.x * 0.36, window.end.y),
-            Vector2(window.position.x + window.size.x * 0.74, window.position.y + window.size.y * 0.20),
-            Vector2(window.end.x, window.end.y),
-        ]), Color("496579"))
-        draw_rect(Rect2(window.position + Vector2(window.size.x * 0.48, 0.0), Vector2(8.0, window.size.y)), Color("e8f2ff"))
-        draw_rect(Rect2(window.position + Vector2(0.0, window.size.y * 0.48), Vector2(window.size.x, 8.0)), Color("e8f2ff"))
-
-        var bench: Rect2 = Rect2(w * 0.08, h * 0.57, w * 0.34, h * 0.07)
-        draw_rect(bench, Color("9a6245"))
-        draw_rect(Rect2(bench.position + Vector2(20.0, bench.size.y), Vector2(18.0, h * 0.16)), Color("613e32"))
-        draw_rect(Rect2(Vector2(bench.end.x - 38.0, bench.end.y), Vector2(18.0, h * 0.16)), Color("613e32"))
-        draw_circle(Vector2(w * 0.18, h * 0.52), 28.0, Color("f2c14e"))
-        draw_rect(Rect2(w * 0.18 - 5.0, h * 0.52, 10.0, h * 0.05), Color("d9e1e8"))
-        draw_circle(Vector2(w * 0.72, h * 0.16), 44.0, Color("fff3b0"))
-        draw_rect(Rect2(w * 0.72 - 5.0, 0.0, 10.0, h * 0.13), Color("435466"))
+        draw_texture_rect(StoryMode.GARAGE_BACKGROUND, Rect2(Vector2.ZERO, size), false)
 
     func _draw_alpine(start_gate: bool) -> void:
         var w: float = size.x
@@ -132,20 +145,59 @@ class StoryBackdrop:
             ]), Color("2f5d46"))
 
         if start_gate:
-            var line_y: float = h * 0.74
-            for index in range(16):
-                var color: Color = Color("f4f4f4") if index % 2 == 0 else Color("17202a")
-                draw_rect(Rect2(w * 0.28 + index * w * 0.028, line_y, w * 0.028, 24.0), color)
-            draw_rect(Rect2(w * 0.25, h * 0.30, 18.0, h * 0.47), Color("e8e1d5"))
-            draw_rect(Rect2(w * 0.75, h * 0.30, 18.0, h * 0.47), Color("e8e1d5"))
-            draw_rect(Rect2(w * 0.25, h * 0.30, w * 0.50, 54.0), Color("f2c14e"))
-            for index in range(10):
-                draw_rect(Rect2(w * 0.25 + index * w * 0.05, h * 0.30, w * 0.025, 54.0), Color("17202a"))
+            _draw_start_gate(w, h)
+
+    func _draw_canyon(start_gate: bool) -> void:
+        var w: float = size.x
+        var h: float = size.y
+        draw_rect(Rect2(0.0, 0.0, w, h), Color("d98c7a"))
+        draw_circle(Vector2(w * 0.18, h * 0.20), 46.0, Color("fff3b0"))
+        draw_colored_polygon(PackedVector2Array([
+            Vector2(0.0, h * 0.62), Vector2(0.0, h * 0.38), Vector2(w * 0.12, h * 0.38),
+            Vector2(w * 0.17, h * 0.48), Vector2(w * 0.28, h * 0.48), Vector2(w * 0.34, h * 0.62),
+        ]), Color("9b5f62"))
+        draw_colored_polygon(PackedVector2Array([
+            Vector2(w * 0.60, h * 0.62), Vector2(w * 0.68, h * 0.44), Vector2(w * 0.82, h * 0.44),
+            Vector2(w * 0.82, h * 0.34), Vector2(w * 0.94, h * 0.34), Vector2(w, h * 0.48),
+            Vector2(w, h * 0.62),
+        ]), Color("754d5b"))
+        draw_rect(Rect2(0.0, h * 0.60, w, h * 0.40), Color("b97845"))
+        draw_colored_polygon(PackedVector2Array([
+            Vector2(w * 0.46, h * 0.60), Vector2(w * 0.55, h * 0.60),
+            Vector2(w * 0.84, h), Vector2(w * 0.12, h),
+        ]), Color("3c3540"))
+        for index in range(7):
+            var y: float = h * (0.64 + index * 0.052)
+            draw_line(Vector2(w * 0.50, y), Vector2(w * 0.50, y + h * 0.025),
+                Color("f4e7b0"), 3.0 + index)
+        for cactus_x in [0.10, 0.88]:
+            var x: float = w * float(cactus_x)
+            var y: float = h * 0.67
+            var cactus_color: Color = Color("2f6f5e")
+            draw_rect(Rect2(x - 6.0, y - 70.0, 12.0, 80.0), cactus_color)
+            draw_rect(Rect2(x - 25.0, y - 46.0, 22.0, 10.0), cactus_color)
+            draw_rect(Rect2(x - 25.0, y - 67.0, 10.0, 28.0), cactus_color)
+            draw_rect(Rect2(x + 5.0, y - 55.0, 22.0, 10.0), cactus_color)
+            draw_rect(Rect2(x + 17.0, y - 75.0, 10.0, 28.0), cactus_color)
+        if start_gate:
+            _draw_start_gate(w, h)
+
+    func _draw_start_gate(w: float, h: float) -> void:
+        var line_y: float = h * 0.74
+        for index in range(16):
+            var color: Color = Color("f4f4f4") if index % 2 == 0 else Color("17202a")
+            draw_rect(Rect2(w * 0.28 + index * w * 0.028, line_y, w * 0.028, 24.0), color)
+        draw_rect(Rect2(w * 0.25, h * 0.30, 18.0, h * 0.47), Color("e8e1d5"))
+        draw_rect(Rect2(w * 0.75, h * 0.30, 18.0, h * 0.47), Color("e8e1d5"))
+        draw_rect(Rect2(w * 0.25, h * 0.30, w * 0.50, 54.0), Color("f2c14e"))
+        for index in range(10):
+            draw_rect(Rect2(w * 0.25 + index * w * 0.05, h * 0.30, w * 0.025, 54.0), Color("17202a"))
 
 
 var control_bindings: ControlBindings
 var _backdrop: StoryBackdrop
 var _preview: DriverPreview
+var _title_label: Label
 var _scene_label: Label
 var _speaker_label: Label
 var _text_label: Label
@@ -155,7 +207,12 @@ var _replay_button: Button
 var _back_button: Button
 var _index: int = 0
 var _active: bool = false
+var _story_variant: int = StoryVariant.ORIGINAL
 var _completed: bool = false
+var _completed_by_variant: Dictionary = {
+    StoryVariant.ORIGINAL: false,
+    StoryVariant.ALTERNATIVE: false,
+}
 var _reward_visible: bool = false
 
 
@@ -182,15 +239,16 @@ func _build_page() -> void:
     top_bar.offset_right = -36.0
     top_bar.offset_bottom = 70.0
 
-    var title: Label = Label.new()
-    title.text = "STORY MODE  •  MINA'S FIRST RUN"
-    title.add_theme_font_size_override("font_size", 26)
-    title.add_theme_color_override("font_color", Color.WHITE)
-    title.add_theme_color_override("font_outline_color", Color("17202a"))
-    title.add_theme_constant_override("outline_size", 5)
-    title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    top_bar.add_child(title)
+    _title_label = Label.new()
+    _title_label.name = "StoryTitle"
+    _title_label.text = "STORY MODE  •  MINA'S FIRST RUN"
+    _title_label.add_theme_font_size_override("font_size", 26)
+    _title_label.add_theme_color_override("font_color", Color.WHITE)
+    _title_label.add_theme_color_override("font_outline_color", Color("17202a"))
+    _title_label.add_theme_constant_override("outline_size", 5)
+    _title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    top_bar.add_child(_title_label)
 
     _back_button = Button.new()
     _back_button.name = "StoryBackButton"
@@ -216,6 +274,9 @@ func _build_page() -> void:
 
     _preview = DriverPreview.new()
     _preview.name = "StoryCharacter"
+    _preview.model_scene = DriverPreview.STORY_WAITRESS_MODEL
+    _preview.story_animation_enabled = true
+    _preview.pedestal_enabled = false
     add_child(_preview)
     _preview.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
     _preview.offset_left = -470.0
@@ -223,9 +284,6 @@ func _build_page() -> void:
     _preview.offset_right = -50.0
     _preview.offset_bottom = 638.0
     _preview.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-    for node in _preview.get_preview_viewport().get_children():
-        if node is MeshInstance3D:
-            node.visible = false
 
     var dialogue: PanelContainer = PanelContainer.new()
     dialogue.name = "DialoguePanel"
@@ -287,13 +345,44 @@ func _build_page() -> void:
     button_row.add_child(_continue_button)
 
 
+func set_story_variant(value: int) -> void:
+    if value != StoryVariant.ORIGINAL and value != StoryVariant.ALTERNATIVE:
+        return
+    _story_variant = value
+
+
+func get_story_variant() -> int:
+    return _story_variant
+
+
+func get_scenes() -> Array[Dictionary]:
+    return ALTERNATIVE_SCENES if _story_variant == StoryVariant.ALTERNATIVE else SCENES
+
+
+func get_reward_track() -> int:
+    return RaceTrack.TrackType.CANYON if _story_variant == StoryVariant.ALTERNATIVE else RaceTrack.TrackType.ALPINE
+
+
+func _refresh_title() -> void:
+    if _title_label == null:
+        return
+    _title_label.text = (
+        "ALTERNATIVE STORY  •  THE CANYON CHALLENGE"
+        if _story_variant == StoryVariant.ALTERNATIVE
+        else "STORY MODE  •  MINA'S FIRST RUN"
+    )
+
+
 func open_story() -> void:
     _active = true
+    _completed = bool(_completed_by_variant.get(_story_variant, false))
+    _refresh_title()
     if _completed:
         _show_reward(false)
     else:
         _index = 0
         _show_line()
+        _preview.restart_story_animation()
 
 
 func close_story() -> void:
@@ -308,9 +397,9 @@ func advance() -> void:
     if not _active or not is_visible_in_tree():
         return
     if _reward_visible:
-        race_requested.emit(RaceTrack.TrackType.ALPINE)
+        race_requested.emit(get_reward_track())
         return
-    if _index < SCENES.size() - 1:
+    if _index < get_scenes().size() - 1:
         _index += 1
         _show_line()
     else:
@@ -322,6 +411,7 @@ func replay() -> void:
         return
     _index = 0
     _show_line()
+    _preview.restart_story_animation()
 
 
 func refresh_controls() -> void:
@@ -358,11 +448,18 @@ func should_defer_to_focused_button(event: InputEvent) -> bool:
     return focus == _back_button or (_replay_button.visible and focus == _replay_button)
 
 
+func _set_scene(value: String) -> void:
+    _backdrop.set_scene(value)
+    _preview.set_story_scene(value)
+
+
 func _show_line() -> void:
     _reward_visible = false
-    var entry: Dictionary = SCENES[_index]
-    _backdrop.set_scene(str(entry.scene))
-    _scene_label.text = "%d / %d   •   %s" % [_index + 1, SCENES.size(), str(entry.title).to_upper()]
+    _refresh_title()
+    var scenes: Array[Dictionary] = get_scenes()
+    var entry: Dictionary = scenes[_index]
+    _set_scene(str(entry.scene))
+    _scene_label.text = "%d / %d   •   %s" % [_index + 1, scenes.size(), str(entry.title).to_upper()]
     _speaker_label.text = str(entry.speaker)
     _speaker_label.add_theme_color_override("font_color", Color("f2c14e") if str(entry.speaker) == "Mina" else Color("b9d7ea"))
     _text_label.text = str(entry.text)
@@ -376,14 +473,22 @@ func _show_line() -> void:
 
 func _show_reward(announce: bool) -> void:
     var first_completion: bool = not _completed
+    var alternative: bool = _story_variant == StoryVariant.ALTERNATIVE
     _completed = true
+    _completed_by_variant[_story_variant] = true
     _reward_visible = true
-    _backdrop.set_scene("start")
-    _scene_label.text = "SAMPLE COMPLETE   •   STORY REWARD"
-    _speaker_label.text = "ALPINE RING READY"
+    _refresh_title()
+    _set_scene("canyon_start" if alternative else "start")
+    if alternative:
+        _scene_label.text = "ALTERNATIVE COMPLETE   •   STORY REWARD"
+        _speaker_label.text = "CANYON SPRINT READY"
+        _text_label.text = "Mina accepted the canyon challenge. Start the race when you are ready, or replay this alternative story."
+    else:
+        _scene_label.text = "SAMPLE COMPLETE   •   STORY REWARD"
+        _speaker_label.text = "ALPINE RING READY"
+        _text_label.text = "Mina earned her Alpine Ring invitation. Start the race when you are ready, or replay this sample."
     _speaker_label.add_theme_color_override("font_color", Color("f2c14e"))
-    _text_label.text = "Mina earned her Alpine Ring invitation. Start the race when you are ready, or replay this sample."
-    _continue_button.text = "Race Alpine Ring"
+    _continue_button.text = "Race Canyon Sprint" if alternative else "Race Alpine Ring"
     _replay_button.visible = true
     _preview.set_preview_active(_active)
     refresh_controls()

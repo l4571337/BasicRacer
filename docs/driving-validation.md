@@ -16,6 +16,7 @@ The deterministic driver is a regression instrument, not an optimal human driver
 | Ramp end faces could replace the valid road normal, pitch the car down, and suppress or distort takeoff. | Treat slopes over 40° as walls, retain 0.50 m road snapping, and reject abrupt continuous-contact normal changes over 20°. Genuine new landings still accept their contact normal. |
 | Takeoff did not consistently preserve the ramp tangent. | On an upward takeoff, derive vertical velocity from the last valid floor normal and existing horizontal momentum. |
 | Landing impact used world Y only, and its speed penalty changed a scalar that the next tick overwrote. | Measure closing speed along the floor normal and apply the speed factor to tangential `velocity`, preserving normal impact response for the suspension. |
+| Lift-off had only rolling/aerodynamic drag, while cornering under lift-off or braking kept fixed steering and tire response even as load and slip changed. | Add **2.2 m/s²** of surface-grip-limited engine braking and smoothly blend steering, tire-grip, and stiffness assistance while decelerating in a corner. Coasting uses 70% of the assistance and service braking 100%. Measured positive acceleration inhibits it, low-grip surfaces scale it down, and it blends out when power returns; top speed and the existing slip/yaw limits remain unchanged. |
 
 ## Measured track comparison
 
@@ -30,9 +31,24 @@ These are identical deterministic inputs before and after the momentum fixes. Sp
 
 Facho's Alpine hard-contact frames fell from **22 to 0**, and its airborne frames from **301 to 5**. Its extreme 229.8 km/h trace is gone; the verified top speed remains **166.605 km/h**.
 
-The current full validation completed all 12 car/track laps in **49.17–61.37 s**, with **0 hard-contact frames and 0 recoveries**. All 24 low/high/angled ramp cases passed, with measured flight times of approximately **0.42–0.70 s** and every car contained.
+After the moderate steering-lock increase described below, the final full validation completed all 12 car/track laps in **48.18–61.13 s**, with **0 hard-contact frames and 0 recoveries**. All 24 low/high/angled ramp cases passed, with measured flight times of approximately **0.33–0.68 s** and every car contained.
 
 Horizontal slip is not the same as surface-plane slip on a banked road. For example, one Canyon sample measures 20.24° horizontally but approximately 18.10° in the road plane. The flat-ground tests provide the direct normal-cornering limit check; banked telemetry must be interpreted with the floor normal.
+
+## Steering-angle adjustment
+
+Every steering preset received a moderate **+0.04 rad** lock increase (approximately **7–8%**), without changing the speed-dependent steering attenuation, deceleration assistance, top speeds, or the existing **18° slip / 1.40 rad/s yaw** stability limits.
+
+| Car | Previous lock (rad) | Current lock (rad) | Current lock (degrees) |
+| --- | ---: | ---: | ---: |
+| Pitanga | 0.52 | **0.56** | **32.1°** |
+| Facho | 0.56 | **0.60** | **34.4°** |
+| Serrano | 0.52 | **0.56** | **32.1°** |
+| Baixio 28 | 0.58 | **0.62** | **35.5°** |
+
+The legacy default and rally fallbacks in `scripts/car.gd` received the same +0.04 rad adjustment. The complete post-change suite passed **13/13 groups**, including all 72 flat maneuvers, 12 laps, 24 ramp cases, containment, and resets.
+
+For manual comparison, the Handling Lab now provides a **session-only 20–50° steering slider** in its Esc menu. The slider uses 0.5° steps and stores independent values per car. In the lab, the same calculated angle drives the tire model and visible front wheels, including the existing speed attenuation and deceleration assistance. Reset restores the exact catalog default; Resume or Esc preserves the car's position, timer, speed, velocity, steering, yaw, and assistance state while the live menu is open. Normal tracks always restore catalog physics and their legacy visual steering angle. Overrides are not saved to disk, and the lab HUD displays current and default values for A/B testing.
 
 ## Flat-ground, braking, and input results
 
@@ -41,7 +57,17 @@ Horizontal slip is not the same as surface-plane slip on a banked road. For exam
 - The Baixio low-speed stepped-steering artifact improved from approximately **0.13 m/s final speed and 90° recorded slip** to **3.40 m/s and 5.64°**.
 - All **20 braking/cornering cases** passed across the four cars. In all four matched comparisons, accelerate+brake produced the same position, velocity, and heading as coasting; no hidden slide shortcut remains.
 - Top speeds remain unchanged: **Pitanga 151.755**, **Facho 166.605**, **Serrano 158.927**, and **Baixio 144.642 km/h**.
-- Ten binding-migration cases and the remapping UI passed, including preservation of older driving bindings when Enter was already assigned or the stored Advance binding was malformed. The controls panel measures **874×634**, fitting the 1280×720 viewport, and neither the Slide action nor the SLIDE HUD is present.
+- Ten binding-migration cases and the remapping UI passed, including preservation of older driving bindings when Enter was already assigned or the stored Advance binding was malformed. The controls panel measures **874×705**, fitting the 1280×720 viewport, and neither the Slide action nor the SLIDE HUD is present.
+
+## Lift-off and braking-corner A/B results
+
+The braking harness now disables the new tuning for a matched baseline and re-enables it for the candidate, using identical initial conditions for every car. It measures horizontal speed and the curvature of the **traveled velocity path**, rather than treating chassis rotation alone as proof of better cornering.
+
+- Straight-line lift-off deceleration is **3.89–4.11 m/s²**, versus **23.50–26.13 m/s²** for service braking: only **15.4–17.5%** of the braking deceleration.
+- In the full-steering maneuver, traveled cornering curvature improves by **10.4–13.7%** on lift-off and **14.6–17.0%** under braking across the four cars.
+- With a more representative 20% steering command, curvature improves by **14.4–15.5%** on lift-off and **14.2–16.5%** under braking. After the steering-lock increase, maximum slip is **12.21°** and maximum yaw is **0.796 rad/s**, retaining clear headroom below the unchanged 18° / 1.40 rad/s limits.
+- Reset full-throttle position, velocity, and heading remain identical to the disabled-tuning control within **0.001**. After power is reapplied following assistance, the residual blend falls from **0.6615 to 0.0298** in 0.5 s. A simulated positive-acceleration tick also removes the assistance target, and accelerate+brake still exactly matches coasting.
+- Matched 0.4 s Handling Lab checks confirm that lift-off speed loss remains below **45%** of service-braking speed loss on both asphalt and ice. On ice, the car slows from **13.876 to 12.967 m/s** while coasting, compared with **13.876 to 11.529 m/s** under braking.
 
 ## Controlled-slide removal
 
@@ -53,6 +79,7 @@ The unreliable controlled slide was removed rather than retuned. The current car
 - A post-move speed clamp masked spikes instead of fixing their cause.
 - Disabling floor snap globally caused roughly 1,000 airborne frames per lap and a Facho Rally failure; the final fix keeps road snapping and filters only invalid contact-normal transitions.
 - Moving slip correction after velocity reconstruction did not improve the candidate and was reverted.
+- A deceleration-specific front-load cap reduced rear-axle saturation in long maneuvers but lost too much front-axle response in the short turn-in A/B test; it was reverted rather than accepted on a single metric.
 - Track widths, ramp heights, and layout geometry were not changed to make the tests pass.
 
 ## Reproduce
@@ -62,4 +89,4 @@ python3 tests/run_driving_tests.py --mode quick
 python3 tests/run_driving_tests.py --mode full --telemetry --output /tmp/racer-final
 ```
 
-The current validation passed **9/9 quick groups** and **13/13 full groups**, including the complete mode/story flow and real keyboard input checks. See [`tests/README.md`](../tests/README.md) for subset runs, handling overrides, telemetry comparison, and the manual Handling Lab follow-up. Headless regression tests do not replace a manual feel check, and the custom tire/suspension model remains an arcade approximation rather than a full rigid-body simulation.
+The final combined validation passed **15/15 groups**, including all **11 quick groups**, the original and alternative story flows, the live steering-control group, and real keyboard input checks. All 12 laps completed in **48.18–61.13 s** with **0 hard-contact frames and 0 recoveries**; all 24 ramp cases passed. The moving-car Resume regression also passed. See [`tests/README.md`](../tests/README.md) for subset runs, handling overrides, telemetry comparison, and the manual Handling Lab follow-up. Headless regression tests do not replace a manual feel check, and the custom tire/suspension model remains an arcade approximation rather than a full rigid-body simulation.

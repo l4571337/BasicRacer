@@ -101,6 +101,7 @@ func record_telemetry(frame: int, telemetry: Dictionary) -> void:
         "slip_angle": car.get_drift_angle(),
         "longitudinal_acceleration": car._longitudinal_acceleration,
         "lateral_acceleration": car._lateral_acceleration,
+        "deceleration_assist": car._deceleration_assist,
         "collisions": collisions,
     }
     if record_samples:

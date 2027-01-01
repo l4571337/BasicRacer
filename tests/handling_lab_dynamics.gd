@@ -49,6 +49,20 @@ func _run() -> void:
         check(game.car.get_surface_kind() == kind, "Braking test left " + kind)
 
         await prepare_car(point)
+        var coast_before: float = game.car.speed
+        await wait_physics(24)
+        var coast_after: float = game.car.speed
+        print("COASTING ", kind, " before=", coast_before, " after=", coast_after, " mu=", game.car._surface_mu)
+        results[kind]["coast_before"] = coast_before
+        results[kind]["coast_after"] = coast_after
+        check(game.car.get_surface_kind() == kind, "Coasting test left " + kind)
+        var brake_drop: float = before - after
+        var coast_drop: float = coast_before - coast_after
+        check(coast_drop > 0.2, kind + ": lift-off did not slow the car")
+        check(coast_after > after, kind + ": lift-off slowed more than the service brake")
+        check(coast_drop < brake_drop * 0.45, kind + ": lift-off deceleration is too close to braking")
+
+        await prepare_car(point)
         Input.action_press(&"accelerate")
         Input.action_press(&"steer_left")
         var max_drift: float = 0.0

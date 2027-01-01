@@ -25,17 +25,34 @@ Every group receives separate `XDG_CONFIG_HOME` and `XDG_DATA_HOME` directories.
 | Group | Coverage |
 | --- | --- |
 | `controls` | Fresh/default/custom legacy bindings, migration from the removed Slide format, Advance-key conflict/malformed fallback, new-format round trip, malformed/duplicate fallback, remapping UI, live InputMap/HUD updates, Slide-action/HUD removal, and 1280×720 fit |
-| `story` | Startup mode page, Racing navigation, illustrated scenes and live waitress preview, complete story-to-Alpine flow, session reward/replay, real Enter-key Continue/Replay/Back input, remappable Advance input, echo/shortcut suppression, preview shutdown, layout fit, and zero best-time writes |
+| `story` | Startup mode page, Racing navigation, 1280×720 Krita garage texture, exact garage/alpine/start sequence, direct checked-in GLB container/embedded-image validation, separate skinned story model, standing default, six-second/333-track clip, real bone reach and loop endpoints, constant unused-bone tracks, every-surface 4/8-weight strides/sums/bind indices, posed bounds, nine camera-envelope samples, smooth turntable transitions, no restart between garage lines, hidden pause/resume, non-garage pose hold, complete story-to-Alpine flow, session reward/replay, real Enter-key Continue/Replay/Back input, remappable Advance input, echo/shortcut suppression, preview shutdown, unchanged static racing model/pedestal, layout fit, and zero best-time writes |
+| `alternative-story` | Default-hidden Alternative Story button, real Controls checkbox toggling, persistent reload/restart, Reset defaults, hidden-button guards, three-button 1280×720 layout, exact canyon scene sequence, independent original/alternative completion and replay state, Canyon Sprint reward, and zero best-time writes |
 | `top-speed` | Stabilized top speed, limiter compliance, and distinct values for all four cars |
-| `braking` | Straight service braking, normal cornering, service braking while cornering, and accelerate+brake versus a matched coasting control for every car |
-| `flat` | Acceleration, braking, 20/30/40 m/s corners, 20/35/55% steering sweeps, stepped steering, braking-corner recovery, and normal slip/yaw limits for every car |
-| `handling*` | Arena surfaces, all cars, perimeter walls, reset, and asphalt-versus-ice dynamics |
+| `braking` | Straight lift-off versus service braking, full/light-steering A/B traveled-curvature and slip-headroom checks, positive-acceleration gating, power blend-out, reset full-throttle controls, and accelerate+brake versus matched coasting for every car |
+| `flat` | Acceleration, braking, 20/30/40 m/s corners, 20/35/55% steering sweeps, stepped steering, braking-corner recovery, load/deceleration-assist telemetry, and normal slip/yaw limits for every car |
+| `handling-steering` | Live 20–50°/0.5° slider, exact physics and visible-wheel angles, speed attenuation, value HUD, Resume button and Esc, moving-car position/timer/dynamics preservation, per-car session overrides, catalog Reset, normal-track isolation, layout fit, and fresh-session restoration |
+| `handling*` | Arena surfaces, all cars, perimeter walls, reset, and asphalt-versus-ice braking, lift-off, and cornering dynamics |
 | `ramps` | Two ramps × low/high/angled cases × four cars: takeoff, flight, landing, crossing, and containment |
 | `containment` | Natural-bank impacts and terrain drops on all three race tracks |
 | `reset` | Midair reset and twelve car/track/menu switching iterations |
 | `laps` | Twelve deterministic car/track laps with transient records, speed envelope, road offset, hard-contact, and recovery checks |
 
 A lap is rejected even if it finishes when it has a hard contact, needs recovery, or exceeds the speed/offset envelope. Do not tune solely for the shortest lap time.
+
+## Rendered story captures
+
+`tests/story_capture.gd` requires a display and captures the original garage at rest and maximum reach, a reimported close-up, garage line two, Alpine, start, reward, and the racing menu. It then captures the alternative-story checkbox in both states, the expanded three-choice mode menu, the alternative garage/canyon/start/reward scenes, the completed three-button menu, the live Handling Lab steering panel at 40°, and the resumed lab HUD. It uses transient records and injects an isolated Controls file before startup; the XDG directories provide a second layer of protection for direct runs:
+
+```bash
+capture_dir="$(mktemp -d /tmp/racer-story-capture.XXXXXX)"
+mkdir -p "$capture_dir"/{config,data,cache,out}
+XDG_CONFIG_HOME="$capture_dir/config" \
+XDG_DATA_HOME="$capture_dir/data" \
+XDG_CACHE_HOME="$capture_dir/cache" \
+STORY_CAPTURE_OUTPUT="$capture_dir/out" \
+godot --path . --resolution 1280x720 --fixed-fps 60 \
+  --script res://tests/story_capture.gd
+```
 
 ## Compare handling presets
 

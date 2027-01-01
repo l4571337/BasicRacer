@@ -13,6 +13,8 @@ const GRAVITY: float = 18.0
 const GROUND_CONTACT_GRACE: float = 0.08
 const GROUND_NORMAL_MAX_STEP_DEG: float = 20.0
 const VISUAL_STEERING_ANGLE: float = 0.32
+const TEST_STEERING_MIN_DEG: float = 20.0
+const TEST_STEERING_MAX_DEG: float = 50.0
 const RACE_CAR_MODEL: PackedScene = preload("res://assets/models/race_car.glb")
 const FEMALE_DRIVER_MODEL: PackedScene = preload("res://assets/models/driver_female.glb")
 
@@ -63,12 +65,16 @@ var braking: float = 24.0
 var offroad_drag: float = 12.0
 var rolling_resistance: float = 0.8
 var aerodynamic_drag: float = 0.0022
+var coasting_deceleration: float = 2.2
+var deceleration_steering_boost: float = 0.12
+var deceleration_grip_boost: float = 0.12
+var deceleration_stiffness_boost: float = 0.15
 var mass: float = 780.0
 var wheelbase: float = 2.7
 var axle_track_width: float = 2.04
 var cg_height: float = 0.48
 var front_static_load: float = 0.46
-var max_steer_angle: float = 0.50
+var max_steer_angle: float = 0.54
 var front_cornering_stiffness: float = 34.0
 var rear_cornering_stiffness: float = 38.0
 var suspension_stiffness: float = 90.0
@@ -85,6 +91,8 @@ var collision_height: float = 4.4
 var strut_radius: float = 0.020
 
 var _steering: float = 0.0
+var _standard_max_steer_angle: float = 0.54
+var _handling_test_active: bool = false
 var _grounded: bool = false
 var _air_time: float = 0.0
 var _off_floor_time: float = 0.0
@@ -105,6 +113,7 @@ var _front_load_ratio: float = 0.46
 var _rear_load_ratio: float = 0.54
 var _left_load_ratio: float = 0.5
 var _right_load_ratio: float = 0.5
+var _deceleration_assist: float = 0.0
 var _body_impulse: float = 0.0
 var _visuals: Node3D
 var _body_visuals: Node3D
@@ -173,6 +182,36 @@ func set_avatar(type: int) -> void:
         reset_physics_interpolation()
 
 
+func set_handling_test_active(value: bool) -> void:
+    _handling_test_active = value
+    if not value:
+        max_steer_angle = _standard_max_steer_angle
+    _refresh_steering_visuals()
+
+
+func set_handling_steering_degrees(value: float) -> void:
+    max_steer_angle = deg_to_rad(clampf(value, TEST_STEERING_MIN_DEG, TEST_STEERING_MAX_DEG))
+    _handling_test_active = true
+    _refresh_steering_visuals()
+
+
+func reset_handling_steering() -> void:
+    max_steer_angle = _standard_max_steer_angle
+    _refresh_steering_visuals()
+
+
+func get_standard_steering_degrees() -> float:
+    return rad_to_deg(_standard_max_steer_angle)
+
+
+func get_handling_steering_degrees() -> float:
+    return rad_to_deg(max_steer_angle)
+
+
+func is_handling_test_active() -> bool:
+    return _handling_test_active
+
+
 func _configure_handling() -> void:
     if car_style == CarStyle.RALLY:
         max_speed = 40.0
@@ -189,7 +228,7 @@ func _configure_handling() -> void:
         axle_track_width = 2.10
         cg_height = 0.62
         front_static_load = 0.50
-        max_steer_angle = 0.58
+        max_steer_angle = 0.62
         front_cornering_stiffness = 27.0
         rear_cornering_stiffness = 30.0
         suspension_stiffness = 72.0
@@ -219,7 +258,7 @@ func _configure_handling() -> void:
         axle_track_width = 2.04
         cg_height = 0.48
         front_static_load = 0.46
-        max_steer_angle = 0.50
+        max_steer_angle = 0.54
         front_cornering_stiffness = 34.0
         rear_cornering_stiffness = 38.0
         suspension_stiffness = 90.0
@@ -250,6 +289,7 @@ func _configure_handling() -> void:
     _rear_load_ratio = 1.0 - front_static_load
     _left_load_ratio = 0.5
     _right_load_ratio = 0.5
+    _standard_max_steer_angle = max_steer_angle
 
 
 func _physics_process(delta: float) -> void:
@@ -294,6 +334,26 @@ func _physics_process(delta: float) -> void:
         if _off_floor_time >= GROUND_CONTACT_GRACE:
             _on_takeoff(velocity)
             _grounded = false
+    # Only measured deceleration activates cornering assistance; downhill
+    # acceleration therefore cannot trigger it. Low-grip surfaces scale it
+    # down, and both activation and blend-out remain smooth on keyboard input.
+    # This is normal cornering support, not a handbrake or controlled slide.
+    var assist_target: float = 0.0
+    if (
+        _grounded
+        and speed > DRIFT_MIN_SPEED
+        and absf(_steering) > 0.05
+        and _longitudinal_acceleration < -0.25
+    ):
+        if throttle < 0.0:
+            assist_target = 1.0
+        elif is_zero_approx(throttle):
+            assist_target = 0.70
+        assist_target *= clampf(_surface_mu / maxf(road_surface_mu, 0.001), 0.0, 1.0)
+    _deceleration_assist = lerpf(
+        _deceleration_assist, assist_target, 1.0 - exp(-6.0 * delta)
+    )
+
     var was_grounded: bool = _grounded
     if _grounded:
         _air_time = 0.0
@@ -342,6 +402,11 @@ func _current_ground_normal() -> Vector3:
     return Vector3.UP
 
 
+func _calculate_steer_angle() -> float:
+    var steering_assist: float = 1.0 + deceleration_steering_boost * _deceleration_assist
+    return _steering * max_steer_angle * steering_assist / (1.0 + absf(speed) * 0.035)
+
+
 func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> void:
     var normal: Vector3 = _current_ground_normal()
     var forward: Vector3 = -global_transform.basis.z
@@ -370,6 +435,12 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
         else:
             var reverse_ratio: float = clampf(absf(speed) / max_reverse_speed, 0.0, 1.0)
             speed -= reverse_acceleration * (1.0 - 0.65 * reverse_ratio) * delta
+    else:
+        # Moderate engine braking on lift-off, only a small fraction of the
+        # service brake's deceleration. Low-grip surfaces also limit the
+        # engine-braking force; rolling/aero drag is added below exactly once.
+        var coasting_grip: float = clampf(_surface_mu / maxf(road_surface_mu, 0.001), 0.0, 1.0)
+        speed = move_toward(speed, 0.0, coasting_deceleration * coasting_grip * delta)
 
     var slope_gravity: Vector3 = Vector3.DOWN - normal * Vector3.DOWN.dot(normal)
     speed += slope_gravity.dot(forward) * GRAVITY * delta
@@ -391,7 +462,7 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     _longitudinal_acceleration = clampf((speed - previous_speed) / maxf(delta, 0.001), -30.0, 20.0)
     _update_load_transfer()
 
-    var steer_angle: float = _steering * max_steer_angle / (1.0 + absf(speed) * 0.035)
+    var steer_angle: float = _calculate_steer_angle()
     var planar_speed: float = sqrt(speed * speed + _lateral_speed * _lateral_speed)
     var slip_speed: float = maxf(planar_speed, 1.5)
     var travel_direction: float = signf(speed) if absf(speed) > 0.15 else 1.0
@@ -401,10 +472,12 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
         - steer_angle * travel_direction
     var rear_slip: float = atan2(_lateral_speed + _yaw_rate * rear_distance, slip_speed)
     var load_sensitivity: float = 1.0 - minf(0.22, absf(_left_load_ratio - 0.5) * 0.44)
-    var front_max: float = _surface_mu * GRAVITY * _front_load_ratio * load_sensitivity
-    var rear_max: float = _surface_mu * GRAVITY * _rear_load_ratio * load_sensitivity
-    var front_stiffness: float = front_cornering_stiffness
-    var rear_stiffness: float = rear_cornering_stiffness
+    var grip_assist: float = 1.0 + deceleration_grip_boost * _deceleration_assist
+    var stiffness_assist: float = 1.0 + deceleration_stiffness_boost * _deceleration_assist
+    var front_max: float = _surface_mu * GRAVITY * _front_load_ratio * load_sensitivity * grip_assist
+    var rear_max: float = _surface_mu * GRAVITY * _rear_load_ratio * load_sensitivity * grip_assist
+    var front_stiffness: float = front_cornering_stiffness * stiffness_assist
+    var rear_stiffness: float = rear_cornering_stiffness * stiffness_assist
     var front_force: float = -clampf(front_slip * front_stiffness, -front_max, front_max)
     var rear_force: float = -clampf(rear_slip * rear_stiffness, -rear_max, rear_max)
     var traction_speed: float = clampf(planar_speed / 3.0, 0.0, 1.0)
@@ -597,6 +670,7 @@ func reset_to(new_transform: Transform3D) -> void:
     _rear_load_ratio = 1.0 - front_static_load
     _left_load_ratio = 0.5
     _right_load_ratio = 0.5
+    _deceleration_assist = 0.0
     for wheel in _wheel_states:
         wheel.travel = 0.0
         wheel.travel_velocity = 0.0
@@ -721,16 +795,29 @@ func _update_suspension(delta: float) -> void:
         _wheel_states[index].load = raw_loads[index] / maxf(total_load, 0.001)
 
 
+func _steering_visual_angle() -> float:
+    if _handling_test_active:
+        return _calculate_steer_angle()
+    return _steering * VISUAL_STEERING_ANGLE
+
+
+func _refresh_steering_visuals() -> void:
+    var visual_angle: float = _steering_visual_angle()
+    for wheel in _wheel_states:
+        wheel.pivot.rotation.y = -visual_angle if wheel.front else 0.0
+
+
 func _update_model_animation(delta: float) -> void:
     if _wheel_states.is_empty():
         return
     var average_travel: float = 0.0
+    var visual_steering_angle: float = _steering_visual_angle()
     for wheel in _wheel_states:
         average_travel += wheel.travel
         wheel.spin_angle = fmod(wheel.spin_angle - speed * delta / wheel.radius, TAU)
         wheel.pivot.position = wheel.rest_position + Vector3(0.0, wheel.travel, 0.0)
         if wheel.front:
-            wheel.pivot.rotation.y = -_steering * VISUAL_STEERING_ANGLE
+            wheel.pivot.rotation.y = -visual_steering_angle
         else:
             wheel.pivot.rotation.y = 0.0
         wheel.spin_node.rotation.x = wheel.spin_angle

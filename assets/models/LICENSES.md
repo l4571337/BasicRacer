@@ -8,9 +8,10 @@ track meshes, and placement logic are original procedural game code.
 
 ### Active waitress driver — AvatarSample_B Waitress (custom VRoid license)
 
-`driver_female.glb` (seated racing) and `driver_female_menu.glb` (standing menu)
-are the only driver variants offered by the game. Both are adapted from
-**AvatarSample_B _ウェイトレスVer**, using the exact reviewed model at:
+`driver_female.glb` (seated racing), `driver_female_menu.glb` (static standing
+menu), and `driver_female_story.glb` (skinned Story Mode) are the driver variants
+offered by the game. All three are adapted from **AvatarSample_B _ウェイトレスVer**,
+using the exact reviewed model at:
 
 - Source page: <https://hub.vroid.com/en/characters/3847115971111863931/models/7796218920145204443>
 - Character ID: `3847115971111863931`
@@ -53,6 +54,32 @@ seated asset with:
 python3 tools/validate_waitress_menu.py --model assets/models/driver_female_menu.glb
 ```
 
+### Story garage variant
+
+`driver_female_story.glb` is a separate skinned export from the same approved
+`_rigged.blend`; it is not a bake or replacement of the static menu asset. It
+preserves the standing default pose, 205,219 triangles, 17 material primitives,
+and 18 embedded images. Its single `Invitation_Idle` clip is exactly 6 seconds at
+24 fps with 333 bone TRS channels, subtle spine/head movement, and a measured
+0.205 m right-hand reach toward the invitation. The wrist follows the forearm
+without an additional animated twist.
+
+Body subdivision produces as many as seven joint influences on some vertices.
+The story export preserves all of them as `JOINTS_0/1` and `WEIGHTS_0/1` rather
+than truncating to four; Godot imports Body with 8-weight skinning, while Face
+and Hair retain their original four or fewer influences. Weight sums and joint
+indices, raw default poses, constant unused-bone tracks, quaternion continuity,
+and loop-boundary velocity are checked by `tools/build_story_waitress.py`.
+
+The source, custom-license terms, and metadata are identical to the other
+waitress variants. The static-menu validator intentionally rejects skins and
+animations and does not apply to this asset. Validate the installed story import,
+animation, and posed camera envelope with:
+
+```bash
+python3 tests/run_driving_tests.py --only story
+```
+
 ### Legacy male asset — HairSample_Male (CC0; not offered)
 
 `driver_male.glb` remains adapted from **HairSample_Male**. It is retained only
@@ -81,18 +108,21 @@ redistribution. Attribution is not required but is retained for provenance.
   and embedded every required texture in each GLB.
 - Added the separate subdivision-level-2 standing menu export while preserving
   the accepted seated racing mesh and the menu's full-resolution textures.
+- Added a separate rigged Story Mode export with a six-second invitation loop,
+  preserving the approved static menu and seated assets byte-for-byte.
 - Added game metadata identifying each character as an adult (`adult_age = 21`).
 
 | Driver variant | Triangles | Material primitives | Embedded images |
 | --- | ---: | ---: | ---: |
 | Female waitress, seated racing | 76,963 | 21 | 14 |
 | Female waitress, standing menu | 205,219 | 17 | 18 |
+| Female waitress, Story Mode | 205,219 | 17 | 18 |
 | Male HairSample, legacy unused | 68,784 | 17 | 11 |
 
 No variant requires external texture files. The seated driver, legacy assets, and
 cars use **Embed as Basis Universal** so reimporting does not extract loose PNGs.
-The detail-critical standing menu instead uses uncompressed embedding (mode 3)
-with LOD generation disabled.
+The detail-critical standing menu and Story Mode variants instead use
+uncompressed embedding (mode 3) with LOD generation disabled.
 
 ### Verification hashes
 
@@ -101,6 +131,7 @@ with LOD generation disabled.
 7aeca142dabbc26ba0f5b9c998c8f3cb6df341287d67788427ac837223785a3f  HairSample_Male.vrm
 ce9efdff870f3e8d4d1a21f7d8221f534c5df6e1dc13c6c178c88eb62a8c243c  driver_female.glb
 948599fa403fac633267b1b5fbe3c55632c3412bcaf03bf6c3e6cd8052723937  driver_female_menu.glb
+d93f632b2f3ca3ff51f0340e5dc7e55ffbaf89aa8431135cc51d6d395a2bfba5  driver_female_story.glb
 fe1009d932c9580ae9b613961c3e47b5da964e326f9b2dfd3a6d6ff19fe792c3  driver_male.glb
 ```
 

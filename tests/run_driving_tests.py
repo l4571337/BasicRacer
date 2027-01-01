@@ -23,10 +23,12 @@ class TestCase:
 TESTS = [
     TestCase("controls", "control_bindings_verify.gd"),
     TestCase("story", "mode_story_verify.gd"),
+    TestCase("alternative-story", "alternative_story_verify.gd"),
     TestCase("top-speed", "top_speed_verify.gd"),
     TestCase("braking", "driving_braking.gd"),
     TestCase("flat", "driving_flat_telemetry.gd", env={"SWEEPS": "1"}, telemetry=True),
     TestCase("handling", "handling_lab_verify.gd"),
+    TestCase("handling-steering", "handling_steering_verify.gd"),
     TestCase("handling-cars", "handling_lab_cars.gd"),
     TestCase("handling-walls", "handling_lab_walls.gd"),
     TestCase("handling-dynamics", "handling_lab_dynamics.gd"),
