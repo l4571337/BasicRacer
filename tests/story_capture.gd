@@ -162,6 +162,11 @@ func _run() -> void:
     story = game.menu._story_page
     check(story.get_story_variant() == StoryMode.StoryVariant.ALTERNATIVE,
         "Capture did not open the alternative story")
+    check(story.get_alternative_portrait() != null and story.get_alternative_portrait().is_visible_in_tree(),
+        "Alternative image portrait is missing from the rendered capture")
+    check(not story.get_character_preview().is_visible_in_tree()
+        and story.get_character_preview().get_preview_viewport().render_target_update_mode == SubViewport.UPDATE_DISABLED,
+        "Original 3D character leaked into the alternative capture")
     await capture("11-alternative-garage.png")
     story.advance()
     story.advance()
@@ -189,6 +194,12 @@ func _run() -> void:
     var steering_slider: HSlider = game.menu.find_child(
         "HandlingSteeringSlider", true, false
     ) as HSlider
+    var front_grip_slider: HSlider = game.menu.find_child(
+        "HandlingFrontGripSlider", true, false
+    ) as HSlider
+    var rear_grip_slider: HSlider = game.menu.find_child(
+        "HandlingRearGripSlider", true, false
+    ) as HSlider
     var steering_panel: PanelContainer = game.menu.find_child(
         "HandlingSteeringPanel", true, false
     ) as PanelContainer
@@ -196,9 +207,16 @@ func _run() -> void:
         "Handling Lab steering panel is missing")
     if steering_slider != null:
         steering_slider.value = 40.0
+    if front_grip_slider != null:
+        front_grip_slider.value = 120.0
+    if rear_grip_slider != null:
+        rear_grip_slider.value = 80.0
     await process_frames(4)
     check(absf(game.car.get_handling_steering_degrees() - 40.0) < 0.001,
         "Capture slider did not apply the 40-degree test angle")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 120.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 80.0),
+        "Capture grip sliders did not apply 120% front and 80% rear")
     await capture("16-handling-steering-panel.png")
     var resume_button: Button = game.menu.find_child(
         "HandlingSteeringResume", true, false
@@ -207,8 +225,9 @@ func _run() -> void:
     if resume_button != null:
         resume_button.pressed.emit()
     await process_frames(5)
-    check(game.race_active and game.surface_label.text.contains("40.0°"),
-        "Resumed Handling Lab HUD did not retain the test angle")
+    check(game.race_active and game.surface_label.text.contains("40.0°")
+        and game.surface_label.text.contains("120%") and game.surface_label.text.contains("80%"),
+        "Resumed Handling Lab HUD did not retain steering and grip values")
     await capture("17-handling-steering-hud.png")
 
     print("STORY_CAPTURE_FAILURES ", failures.size())

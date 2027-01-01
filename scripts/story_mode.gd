@@ -8,6 +8,7 @@ signal exit_requested
 signal completed
 
 const GARAGE_BACKGROUND: Texture2D = preload("res://assets/story/garage_invitation.png")
+const ALTERNATIVE_CHARACTER: Texture2D = preload("res://assets/story/alternative_driver.png")
 const SCENES: Array[Dictionary] = [
     {
         "scene": "garage",
@@ -197,6 +198,8 @@ class StoryBackdrop:
 var control_bindings: ControlBindings
 var _backdrop: StoryBackdrop
 var _preview: DriverPreview
+var _alternative_portrait: TextureRect
+var _character_tag: Label
 var _title_label: Label
 var _scene_label: Label
 var _speaker_label: Label
@@ -258,19 +261,20 @@ func _build_page() -> void:
     _back_button.pressed.connect(exit_requested.emit)
     top_bar.add_child(_back_button)
 
-    var character_tag: Label = Label.new()
-    character_tag.text = "MINA  •  WAITRESS"
-    character_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    character_tag.add_theme_font_size_override("font_size", 18)
-    character_tag.add_theme_color_override("font_color", Color("fff3b0"))
-    character_tag.add_theme_color_override("font_outline_color", Color("17202a"))
-    character_tag.add_theme_constant_override("outline_size", 4)
-    add_child(character_tag)
-    character_tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-    character_tag.offset_left = -470.0
-    character_tag.offset_top = 76.0
-    character_tag.offset_right = -50.0
-    character_tag.offset_bottom = 104.0
+    _character_tag = Label.new()
+    _character_tag.name = "StoryCharacterTag"
+    _character_tag.text = "MINA  •  WAITRESS"
+    _character_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    _character_tag.add_theme_font_size_override("font_size", 18)
+    _character_tag.add_theme_color_override("font_color", Color("fff3b0"))
+    _character_tag.add_theme_color_override("font_outline_color", Color("17202a"))
+    _character_tag.add_theme_constant_override("outline_size", 4)
+    add_child(_character_tag)
+    _character_tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+    _character_tag.offset_left = -470.0
+    _character_tag.offset_top = 76.0
+    _character_tag.offset_right = -50.0
+    _character_tag.offset_bottom = 104.0
 
     _preview = DriverPreview.new()
     _preview.name = "StoryCharacter"
@@ -284,6 +288,22 @@ func _build_page() -> void:
     _preview.offset_right = -50.0
     _preview.offset_bottom = 638.0
     _preview.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+
+    # The optional story uses the selected user-supplied image as a transparent
+    # portrait. Keep the original animated preview intact for the original story.
+    _alternative_portrait = TextureRect.new()
+    _alternative_portrait.name = "AlternativeStoryCharacter"
+    _alternative_portrait.texture = ALTERNATIVE_CHARACTER
+    _alternative_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    _alternative_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    _alternative_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(_alternative_portrait)
+    _alternative_portrait.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+    _alternative_portrait.offset_left = -470.0
+    _alternative_portrait.offset_top = 108.0
+    _alternative_portrait.offset_right = -50.0
+    _alternative_portrait.offset_bottom = 522.0
+    _sync_character_variant()
 
     var dialogue: PanelContainer = PanelContainer.new()
     dialogue.name = "DialoguePanel"
@@ -349,6 +369,7 @@ func set_story_variant(value: int) -> void:
     if value != StoryVariant.ORIGINAL and value != StoryVariant.ALTERNATIVE:
         return
     _story_variant = value
+    _sync_character_variant()
 
 
 func get_story_variant() -> int:
@@ -371,6 +392,12 @@ func _refresh_title() -> void:
         if _story_variant == StoryVariant.ALTERNATIVE
         else "STORY MODE  •  MINA'S FIRST RUN"
     )
+    if _character_tag != null:
+        _character_tag.text = (
+            "MINA  •  RACING DRIVER"
+            if _story_variant == StoryVariant.ALTERNATIVE
+            else "MINA  •  WAITRESS"
+        )
 
 
 func open_story() -> void:
@@ -439,6 +466,20 @@ func get_character_preview() -> DriverPreview:
     return _preview
 
 
+func get_alternative_portrait() -> TextureRect:
+    return _alternative_portrait
+
+
+func _sync_character_variant() -> void:
+    if _preview == null or _alternative_portrait == null:
+        return
+    var alternative: bool = _story_variant == StoryVariant.ALTERNATIVE
+    _preview.visible = not alternative
+    _alternative_portrait.visible = alternative
+    if alternative:
+        _preview.set_preview_active(false)
+
+
 func should_defer_to_focused_button(event: InputEvent) -> bool:
     # Back and Replay keep standard keyboard activation. Continue is handled
     # by the story action before GUI input, preventing a second advancement.
@@ -465,7 +506,7 @@ func _show_line() -> void:
     _text_label.text = str(entry.text)
     _continue_button.text = "Continue"
     _replay_button.visible = false
-    _preview.set_preview_active(_active)
+    _preview.set_preview_active(_active and _story_variant == StoryVariant.ORIGINAL)
     refresh_controls()
     if _active and is_visible_in_tree():
         _continue_button.grab_focus()
@@ -490,7 +531,7 @@ func _show_reward(announce: bool) -> void:
     _speaker_label.add_theme_color_override("font_color", Color("f2c14e"))
     _continue_button.text = "Race Canyon Sprint" if alternative else "Race Alpine Ring"
     _replay_button.visible = true
-    _preview.set_preview_active(_active)
+    _preview.set_preview_active(_active and _story_variant == StoryVariant.ORIGINAL)
     refresh_controls()
     if _active and is_visible_in_tree():
         _continue_button.grab_focus()

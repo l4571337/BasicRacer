@@ -5,6 +5,7 @@ signal track_selected(track_type: int)
 signal car_selected(car_style: int)
 signal controls_changed
 signal handling_steering_changed(angle_degrees: float)
+signal handling_grip_changed(front_percent: float, rear_percent: float)
 signal handling_steering_reset
 signal resume_requested
 
@@ -36,6 +37,12 @@ var _handling_steering_car_label: Label
 var _handling_steering_active: bool = false
 var _handling_steering_value: float = 35.0
 var _handling_steering_default: float = 35.0
+var _handling_front_grip_slider: HSlider
+var _handling_rear_grip_slider: HSlider
+var _handling_front_grip_value_label: Label
+var _handling_rear_grip_value_label: Label
+var _handling_front_grip_value: float = 100.0
+var _handling_rear_grip_value: float = 100.0
 var _waiting_action: String = ""
 var _waiting_slot: int = -1
 
@@ -64,10 +71,18 @@ func open_menu() -> void:
     _show_race_page()
 
 
-func set_handling_steering_context(active: bool, value_degrees: float, default_degrees: float) -> void:
+func set_handling_steering_context(
+    active: bool,
+    value_degrees: float,
+    default_degrees: float,
+    front_grip_percent: float = 100.0,
+    rear_grip_percent: float = 100.0
+) -> void:
     _handling_steering_active = active
     _handling_steering_value = clampf(value_degrees, RacerCar.TEST_STEERING_MIN_DEG, RacerCar.TEST_STEERING_MAX_DEG)
     _handling_steering_default = clampf(default_degrees, RacerCar.TEST_STEERING_MIN_DEG, RacerCar.TEST_STEERING_MAX_DEG)
+    _handling_front_grip_value = clampf(front_grip_percent, RacerCar.TEST_GRIP_MIN_PERCENT, RacerCar.TEST_GRIP_MAX_PERCENT)
+    _handling_rear_grip_value = clampf(rear_grip_percent, RacerCar.TEST_GRIP_MIN_PERCENT, RacerCar.TEST_GRIP_MAX_PERCENT)
     _sync_handling_steering_panel()
 
 
@@ -79,6 +94,10 @@ func _sync_handling_steering_panel() -> void:
     _handling_steering_slider.set_value_no_signal(_handling_steering_value)
     _handling_steering_value_label.text = "%.1f°" % _handling_steering_value
     _handling_steering_default_label.text = "Car default: %.1f°" % _handling_steering_default
+    _handling_front_grip_slider.set_value_no_signal(_handling_front_grip_value)
+    _handling_rear_grip_slider.set_value_no_signal(_handling_rear_grip_value)
+    _handling_front_grip_value_label.text = "%.0f%%" % _handling_front_grip_value
+    _handling_rear_grip_value_label.text = "%.0f%%" % _handling_rear_grip_value
     _handling_steering_car_label.text = CarCatalog.get_car_name(selected_car_style).to_upper()
     _driver_preview.set_preview_active(
         visible and _active_page == MenuPage.RACE and not _handling_steering_active
@@ -91,6 +110,26 @@ func _on_handling_steering_slider_changed(value: float) -> void:
     _handling_steering_value = value
     _handling_steering_value_label.text = "%.1f°" % value
     handling_steering_changed.emit(value)
+
+
+func _on_handling_front_grip_slider_changed(value: float) -> void:
+    if not _handling_steering_active:
+        return
+    _handling_front_grip_value = value
+    _handling_front_grip_value_label.text = "%.0f%%" % value
+    _emit_handling_grip_changed()
+
+
+func _on_handling_rear_grip_slider_changed(value: float) -> void:
+    if not _handling_steering_active:
+        return
+    _handling_rear_grip_value = value
+    _handling_rear_grip_value_label.text = "%.0f%%" % value
+    _emit_handling_grip_changed()
+
+
+func _emit_handling_grip_changed() -> void:
+    handling_grip_changed.emit(_handling_front_grip_value, _handling_rear_grip_value)
 
 
 func _on_handling_steering_reset_pressed() -> void:
@@ -493,19 +532,19 @@ func _build_handling_steering_panel(content: HBoxContainer) -> void:
     panel_style.border_color = Color("f2c14e")
     panel_style.set_border_width_all(2)
     panel_style.set_corner_radius_all(12)
-    panel_style.set_content_margin_all(20.0)
+    panel_style.set_content_margin_all(14.0)
     _handling_steering_panel.add_theme_stylebox_override("panel", panel_style)
     _handling_steering_panel.visible = false
     content.add_child(_handling_steering_panel)
 
     var columns: VBoxContainer = VBoxContainer.new()
     columns.alignment = BoxContainer.ALIGNMENT_CENTER
-    columns.add_theme_constant_override("separation", 14)
+    columns.add_theme_constant_override("separation", 7)
     _handling_steering_panel.add_child(columns)
-    _add_label(columns, "LIVE STEERING TEST", 24, Color.WHITE)
-    _handling_steering_car_label = _add_label(columns, "", 18, Color("fff3b0"))
+    _add_label(columns, "LIVE HANDLING TEST", 22, Color.WHITE)
+    _handling_steering_car_label = _add_label(columns, "", 16, Color("fff3b0"))
     _handling_steering_car_label.name = "HandlingSteeringCar"
-    _handling_steering_value_label = _add_label(columns, "", 48, Color("f2c14e"))
+    _handling_steering_value_label = _add_label(columns, "", 36, Color("f2c14e"))
     _handling_steering_value_label.name = "HandlingSteeringValue"
 
     _handling_steering_slider = HSlider.new()
@@ -513,7 +552,7 @@ func _build_handling_steering_panel(content: HBoxContainer) -> void:
     _handling_steering_slider.min_value = RacerCar.TEST_STEERING_MIN_DEG
     _handling_steering_slider.max_value = RacerCar.TEST_STEERING_MAX_DEG
     _handling_steering_slider.step = 0.5
-    _handling_steering_slider.custom_minimum_size = Vector2(300.0, 42.0)
+    _handling_steering_slider.custom_minimum_size = Vector2(300.0, 36.0)
     _handling_steering_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _handling_steering_slider.tooltip_text = "Use the mouse or arrow keys to adjust in 0.5-degree steps."
     _handling_steering_slider.value_changed.connect(_on_handling_steering_slider_changed)
@@ -530,25 +569,65 @@ func _build_handling_steering_panel(content: HBoxContainer) -> void:
     _handling_steering_default_label = _add_label(columns, "", 16, Color("d5e2eb"))
     _handling_steering_default_label.name = "HandlingSteeringDefault"
 
+    var front_grip_row: HBoxContainer = HBoxContainer.new()
+    columns.add_child(front_grip_row)
+    var front_grip_label: Label = _add_label(front_grip_row, "FRONT GRIP • 50–150%", 12, Color("b9cbd8"))
+    front_grip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+    front_grip_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _handling_front_grip_value_label = _add_label(front_grip_row, "100%", 16, Color("f2c14e"))
+    _handling_front_grip_value_label.name = "HandlingFrontGripValue"
+    _handling_front_grip_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    _handling_front_grip_slider = HSlider.new()
+    _handling_front_grip_slider.name = "HandlingFrontGripSlider"
+    _handling_front_grip_slider.min_value = RacerCar.TEST_GRIP_MIN_PERCENT
+    _handling_front_grip_slider.max_value = RacerCar.TEST_GRIP_MAX_PERCENT
+    _handling_front_grip_slider.step = RacerCar.TEST_GRIP_STEP_PERCENT
+    _handling_front_grip_slider.custom_minimum_size = Vector2(300.0, 32.0)
+    _handling_front_grip_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _handling_front_grip_slider.tooltip_text = "Maximum front tire force. 100% is the catalog default."
+    _handling_front_grip_slider.value_changed.connect(_on_handling_front_grip_slider_changed)
+    columns.add_child(_handling_front_grip_slider)
+
+    var rear_grip_row: HBoxContainer = HBoxContainer.new()
+    columns.add_child(rear_grip_row)
+    var rear_grip_label: Label = _add_label(rear_grip_row, "REAR GRIP • 50–150%", 12, Color("b9cbd8"))
+    rear_grip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+    rear_grip_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _handling_rear_grip_value_label = _add_label(rear_grip_row, "100%", 16, Color("f2c14e"))
+    _handling_rear_grip_value_label.name = "HandlingRearGripValue"
+    _handling_rear_grip_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    _handling_rear_grip_slider = HSlider.new()
+    _handling_rear_grip_slider.name = "HandlingRearGripSlider"
+    _handling_rear_grip_slider.min_value = RacerCar.TEST_GRIP_MIN_PERCENT
+    _handling_rear_grip_slider.max_value = RacerCar.TEST_GRIP_MAX_PERCENT
+    _handling_rear_grip_slider.step = RacerCar.TEST_GRIP_STEP_PERCENT
+    _handling_rear_grip_slider.custom_minimum_size = Vector2(300.0, 32.0)
+    _handling_rear_grip_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    _handling_rear_grip_slider.tooltip_text = "Maximum rear tire force. 100% is the catalog default."
+    _handling_rear_grip_slider.value_changed.connect(_on_handling_rear_grip_slider_changed)
+    columns.add_child(_handling_rear_grip_slider)
+    var grip_default_label: Label = _add_label(columns, "Force-limit defaults: 100% / 100%", 12, Color("d5e2eb"))
+    grip_default_label.name = "HandlingGripDefault"
+
     var reset_button: Button = Button.new()
     reset_button.name = "HandlingSteeringReset"
-    reset_button.text = "Reset to car default"
-    reset_button.custom_minimum_size = Vector2(280.0, 44.0)
-    _style_menu_button(reset_button, 17)
+    reset_button.text = "Reset all to defaults"
+    reset_button.custom_minimum_size = Vector2(280.0, 38.0)
+    _style_menu_button(reset_button, 15)
     reset_button.pressed.connect(_on_handling_steering_reset_pressed)
     columns.add_child(reset_button)
     var resume_button: Button = Button.new()
     resume_button.name = "HandlingSteeringResume"
     resume_button.text = "Resume test (Esc)"
-    resume_button.custom_minimum_size = Vector2(280.0, 44.0)
-    _style_menu_button(resume_button, 17)
+    resume_button.custom_minimum_size = Vector2(280.0, 38.0)
+    _style_menu_button(resume_button, 15)
     resume_button.pressed.connect(_on_handling_resume_pressed)
     columns.add_child(resume_button)
 
     var explanation: Label = _add_label(
         columns,
-        "Session only • physics + visible front wheels\nNormal tracks always use catalog defaults.",
-        14,
+        "Session only • steering + axle force limits\nNormal tracks: catalog steering and 100% grip.",
+        12,
         Color("b9cbd8")
     )
     explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

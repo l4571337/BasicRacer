@@ -15,6 +15,9 @@ const GROUND_NORMAL_MAX_STEP_DEG: float = 20.0
 const VISUAL_STEERING_ANGLE: float = 0.32
 const TEST_STEERING_MIN_DEG: float = 20.0
 const TEST_STEERING_MAX_DEG: float = 50.0
+const TEST_GRIP_MIN_PERCENT: float = 50.0
+const TEST_GRIP_MAX_PERCENT: float = 150.0
+const TEST_GRIP_STEP_PERCENT: float = 5.0
 const RACE_CAR_MODEL: PackedScene = preload("res://assets/models/race_car.glb")
 const FEMALE_DRIVER_MODEL: PackedScene = preload("res://assets/models/driver_female.glb")
 
@@ -93,6 +96,8 @@ var strut_radius: float = 0.020
 var _steering: float = 0.0
 var _standard_max_steer_angle: float = 0.54
 var _handling_test_active: bool = false
+var _front_grip_scale: float = 1.0
+var _rear_grip_scale: float = 1.0
 var _grounded: bool = false
 var _air_time: float = 0.0
 var _off_floor_time: float = 0.0
@@ -186,6 +191,8 @@ func set_handling_test_active(value: bool) -> void:
     _handling_test_active = value
     if not value:
         max_steer_angle = _standard_max_steer_angle
+        _front_grip_scale = 1.0
+        _rear_grip_scale = 1.0
     _refresh_steering_visuals()
 
 
@@ -198,6 +205,25 @@ func set_handling_steering_degrees(value: float) -> void:
 func reset_handling_steering() -> void:
     max_steer_angle = _standard_max_steer_angle
     _refresh_steering_visuals()
+
+
+func set_handling_grip_percent(front_percent: float, rear_percent: float) -> void:
+    _front_grip_scale = clampf(front_percent, TEST_GRIP_MIN_PERCENT, TEST_GRIP_MAX_PERCENT) / 100.0
+    _rear_grip_scale = clampf(rear_percent, TEST_GRIP_MIN_PERCENT, TEST_GRIP_MAX_PERCENT) / 100.0
+    _handling_test_active = true
+
+
+func reset_handling_grip() -> void:
+    _front_grip_scale = 1.0
+    _rear_grip_scale = 1.0
+
+
+func get_front_grip_percent() -> float:
+    return _front_grip_scale * 100.0
+
+
+func get_rear_grip_percent() -> float:
+    return _rear_grip_scale * 100.0
 
 
 func get_standard_steering_degrees() -> float:
@@ -407,6 +433,17 @@ func _calculate_steer_angle() -> float:
     return _steering * max_steer_angle * steering_assist / (1.0 + absf(speed) * 0.035)
 
 
+func _calculate_grip_limits() -> PackedFloat64Array:
+    var load_sensitivity: float = 1.0 - minf(0.22, absf(_left_load_ratio - 0.5) * 0.44)
+    var grip_assist: float = 1.0 + deceleration_grip_boost * _deceleration_assist
+    var front_limit: float = _surface_mu * GRAVITY * _front_load_ratio * load_sensitivity \
+        * grip_assist * _front_grip_scale
+    var rear_limit: float = _surface_mu * GRAVITY * _rear_load_ratio * load_sensitivity \
+        * grip_assist * _rear_grip_scale
+    # Vector2 would round these limits to 32 bits and change default physics.
+    return PackedFloat64Array([front_limit, rear_limit])
+
+
 func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> void:
     var normal: Vector3 = _current_ground_normal()
     var forward: Vector3 = -global_transform.basis.z
@@ -471,11 +508,10 @@ func _update_grounded_motion(delta: float, on_track: bool, throttle: float) -> v
     var front_slip: float = atan2(_lateral_speed - _yaw_rate * front_distance, slip_speed) \
         - steer_angle * travel_direction
     var rear_slip: float = atan2(_lateral_speed + _yaw_rate * rear_distance, slip_speed)
-    var load_sensitivity: float = 1.0 - minf(0.22, absf(_left_load_ratio - 0.5) * 0.44)
-    var grip_assist: float = 1.0 + deceleration_grip_boost * _deceleration_assist
     var stiffness_assist: float = 1.0 + deceleration_stiffness_boost * _deceleration_assist
-    var front_max: float = _surface_mu * GRAVITY * _front_load_ratio * load_sensitivity * grip_assist
-    var rear_max: float = _surface_mu * GRAVITY * _rear_load_ratio * load_sensitivity * grip_assist
+    var grip_limits: PackedFloat64Array = _calculate_grip_limits()
+    var front_max: float = grip_limits[0]
+    var rear_max: float = grip_limits[1]
     var front_stiffness: float = front_cornering_stiffness * stiffness_assist
     var rear_stiffness: float = rear_cornering_stiffness * stiffness_assist
     var front_force: float = -clampf(front_slip * front_stiffness, -front_max, front_max)

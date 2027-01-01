@@ -69,19 +69,53 @@ func slider_matches(slider: HSlider, expected_degrees: float) -> bool:
     return absf(slider.value - expected_degrees) <= slider.step * 0.5 + 0.0001
 
 
+func probe_grip_response(front_percent: float, rear_percent: float) -> Dictionary:
+    var probe: RacerCar = RacerCar.new()
+    root.add_child(probe)
+    probe._configure_handling()
+    probe.max_steer_angle = deg_to_rad(40.0)
+    probe._surface_mu = 0.6
+    probe.global_transform = Transform3D.IDENTITY
+    # Saturate both axles without hitting the yaw clamp or the 18-degree slip correction.
+    probe.velocity = Vector3(-5.0, 0.0, -20.0)
+    probe._steering = 1.0
+    probe._yaw_rate = 1.0
+    probe._deceleration_assist = 0.0
+    probe.set_handling_grip_percent(front_percent, rear_percent)
+    probe._update_grounded_motion(1.0 / 60.0, true, 0.0)
+    var response: Dictionary = {
+        "lateral_acceleration": probe._lateral_acceleration,
+        "yaw_rate": probe._yaw_rate,
+        "lateral_speed": probe._lateral_speed,
+        "velocity_x": probe.velocity.x,
+    }
+    root.remove_child(probe)
+    probe.free()
+    return response
+
+
 func _run() -> void:
     save_path = "/tmp/basic-racer-handling-steering-%d.cfg" % OS.get_process_id()
     await install_game()
     var steering_panel: PanelContainer = game.menu.find_child("HandlingSteeringPanel", true, false) as PanelContainer
     var slider: HSlider = game.menu.find_child("HandlingSteeringSlider", true, false) as HSlider
+    var front_grip_slider: HSlider = game.menu.find_child("HandlingFrontGripSlider", true, false) as HSlider
+    var rear_grip_slider: HSlider = game.menu.find_child("HandlingRearGripSlider", true, false) as HSlider
+    var front_grip_value_label: Label = game.menu.find_child("HandlingFrontGripValue", true, false) as Label
+    var rear_grip_value_label: Label = game.menu.find_child("HandlingRearGripValue", true, false) as Label
     var value_label: Label = game.menu.find_child("HandlingSteeringValue", true, false) as Label
     var default_label: Label = game.menu.find_child("HandlingSteeringDefault", true, false) as Label
     var reset_button: Button = game.menu.find_child("HandlingSteeringReset", true, false) as Button
     var resume_button: Button = game.menu.find_child("HandlingSteeringResume", true, false) as Button
     var driver_preview: DriverPreview = game.menu._driver_preview
-    check(steering_panel != null and slider != null and reset_button != null and resume_button != null,
-        "Handling steering controls are incomplete")
+    check(steering_panel != null and slider != null and reset_button != null and resume_button != null
+        and front_grip_slider != null and rear_grip_slider != null,
+        "Handling steering and grip controls are incomplete")
     check(game._handling_steering_overrides.is_empty(), "A fresh game retained steering overrides")
+    check(game._handling_grip_overrides.is_empty(), "A fresh game retained grip overrides")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0),
+        "Normal startup changed the catalog grip levels")
     check(not game.car.is_handling_test_active(), "Normal startup enabled Handling Lab steering")
     check(angle_matches(game.car.max_steer_angle, game.car.get_standard_steering_degrees()),
         "Normal startup changed the catalog steering angle")
@@ -103,6 +137,29 @@ func _run() -> void:
     check(is_equal_approx(slider.min_value, RacerCar.TEST_STEERING_MIN_DEG)
         and is_equal_approx(slider.max_value, RacerCar.TEST_STEERING_MAX_DEG)
         and is_equal_approx(slider.step, 0.5), "Steering slider range or step is wrong")
+    check(is_equal_approx(front_grip_slider.min_value, RacerCar.TEST_GRIP_MIN_PERCENT)
+        and is_equal_approx(front_grip_slider.max_value, RacerCar.TEST_GRIP_MAX_PERCENT)
+        and is_equal_approx(front_grip_slider.step, RacerCar.TEST_GRIP_STEP_PERCENT)
+        and is_equal_approx(rear_grip_slider.min_value, RacerCar.TEST_GRIP_MIN_PERCENT)
+        and is_equal_approx(rear_grip_slider.max_value, RacerCar.TEST_GRIP_MAX_PERCENT)
+        and is_equal_approx(rear_grip_slider.step, RacerCar.TEST_GRIP_STEP_PERCENT),
+        "Front/rear grip slider ranges or steps are wrong")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0),
+        "Handling Lab did not begin at 100% front/rear grip")
+    var default_grip_limits: PackedFloat64Array = game.car._calculate_grip_limits()
+    var legacy_load_sensitivity: float = 1.0 - minf(
+        0.22, absf(game.car._left_load_ratio - 0.5) * 0.44
+    )
+    var legacy_grip_assist: float = 1.0 + game.car.deceleration_grip_boost * game.car._deceleration_assist
+    var legacy_front_limit: float = game.car._surface_mu * RacerCar.GRAVITY \
+        * game.car._front_load_ratio * legacy_load_sensitivity * legacy_grip_assist
+    var legacy_rear_limit: float = game.car._surface_mu * RacerCar.GRAVITY \
+        * game.car._rear_load_ratio * legacy_load_sensitivity * legacy_grip_assist
+    check(default_grip_limits[0] == legacy_front_limit and default_grip_limits[1] == legacy_rear_limit,
+        "Default grip limits lost full precision or changed the legacy force calculation")
+    var default_front_stiffness: float = game.car.front_cornering_stiffness
+    var default_rear_stiffness: float = game.car.rear_cornering_stiffness
 
     var resume_position: Vector3 = game.car.global_position
     game.race_time = 12.5
@@ -126,6 +183,44 @@ func _run() -> void:
         "Slider did not store the current car's session override")
     check(value_label.text == "40.0°", "Slider value label did not update: " + value_label.text)
     check(game.surface_label.text.contains("40.0°"), "Handling Lab HUD did not show the test angle")
+
+    front_grip_slider.value = 120.0
+    rear_grip_slider.value = 80.0
+    await process_frames(2)
+    check(is_equal_approx(game.car.get_front_grip_percent(), 120.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 80.0),
+        "Grip sliders did not update the independent axle scales")
+    var stored_grip: Vector2 = game._handling_grip_overrides.get(serrano_style, Vector2.ZERO)
+    check(is_equal_approx(stored_grip.x, 120.0) and is_equal_approx(stored_grip.y, 80.0),
+        "Grip sliders did not store the per-car session override")
+    check(front_grip_value_label.text == "120%" and rear_grip_value_label.text == "80%",
+        "Grip value labels did not update")
+    check(game.surface_label.text.contains("120%") and game.surface_label.text.contains("80%"),
+        "Handling Lab HUD did not show front/rear grip")
+    var adjusted_grip_limits: PackedFloat64Array = game.car._calculate_grip_limits()
+    check(absf(adjusted_grip_limits[0] - default_grip_limits[0] * 1.2) < 0.0001,
+        "Front 120% did not produce exactly 1.2 times the front force limit")
+    check(absf(adjusted_grip_limits[1] - default_grip_limits[1] * 0.8) < 0.0001,
+        "Rear 80% did not produce exactly 0.8 times the rear force limit")
+    check(is_equal_approx(game.car.front_cornering_stiffness, default_front_stiffness)
+        and is_equal_approx(game.car.rear_cornering_stiffness, default_rear_stiffness),
+        "Grip-force sliders incorrectly changed cornering stiffness")
+    var baseline_response: Dictionary = probe_grip_response(100.0, 100.0)
+    var front_response: Dictionary = probe_grip_response(120.0, 100.0)
+    var rear_response: Dictionary = probe_grip_response(100.0, 80.0)
+    var combined_response: Dictionary = probe_grip_response(120.0, 80.0)
+    print("GRIP_AB baseline=", baseline_response, " front120=", front_response,
+        " rear80=", rear_response, " combined=", combined_response)
+    for response in [baseline_response, front_response, rear_response, combined_response]:
+        check(absf(float(response["yaw_rate"])) < RacerCar.NORMAL_YAW_LIMIT - 0.0001,
+            "Grip probe yaw hit the stability clamp instead of measuring tire response")
+    for channel in ["lateral_acceleration", "yaw_rate", "lateral_speed", "velocity_x"]:
+        check(absf(float(front_response[channel]) - float(baseline_response[channel])) > 0.0001,
+            "Front grip did not change dynamic " + channel)
+        check(absf(float(rear_response[channel]) - float(baseline_response[channel])) > 0.0001,
+            "Rear grip did not change dynamic " + channel)
+        check(absf(float(combined_response[channel]) - float(baseline_response[channel])) > 0.0001,
+            "Combined grip did not change dynamic " + channel)
 
     # With the menu paused, verify the exact same calculated angle reaches the
     # visible front wheels. Normal tracks retain their legacy visual angle.
@@ -162,6 +257,9 @@ func _run() -> void:
     check(game.current_track_type == RaceTrack.TrackType.HANDLING,
         "Resume changed the current track")
     check(angle_matches(game.car.max_steer_angle, 40.0), "Resume lost the test steering angle")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 120.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 80.0),
+        "Resume lost the front/rear grip overrides")
     check(is_equal_approx(game.race_time, 12.5), "Resume restarted the session timer")
     check(game.car.global_position.distance_to(resume_position) < 0.20,
         "Resume restarted the car position")
@@ -217,6 +315,9 @@ func _run() -> void:
         and game.car.global_position.distance_to(moving_position) > 0.001,
         "Resumed moving car did not continue moving")
     check(angle_matches(game.car.max_steer_angle, 40.0), "Moving resume lost the test angle")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 120.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 80.0),
+        "Moving resume lost the axle grip overrides")
 
     # A second car starts at its own default, receives an independent override,
     # and gets the first car's value back when reselected.
@@ -229,18 +330,59 @@ func _run() -> void:
     check(angle_matches(game.car.max_steer_angle, facho_default),
         "Switching cars leaked the previous car's override")
     check(slider_matches(slider, facho_default), "Slider did not load the second car's default")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0)
+        and is_equal_approx(front_grip_slider.value, 100.0)
+        and is_equal_approx(rear_grip_slider.value, 100.0),
+        "Switching cars leaked the previous car's grip override")
     slider.value = 45.0
     await process_frames(2)
     check(angle_matches(game.car.max_steer_angle, 45.0), "Second car override was not applied")
+    front_grip_slider.value = 130.0
+    rear_grip_slider.value = 70.0
+    await process_frames(2)
+    check(is_equal_approx(game.car.get_front_grip_percent(), 130.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 70.0),
+        "Second car's independent grip override was not applied")
     game.menu._select_car(serrano_style)
     await process_frames(2)
     check(angle_matches(game.car.max_steer_angle, 40.0), "First car's override was not restored")
     check(is_equal_approx(slider.value, 40.0), "Slider did not restore the first car's override")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 120.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 80.0)
+        and is_equal_approx(front_grip_slider.value, 120.0)
+        and is_equal_approx(rear_grip_slider.value, 80.0),
+        "First car's grip override was not restored")
+
+    # Enter a normal track directly with non-default grip on the SAME car.
+    game.start_race(RaceTrack.TrackType.ALPINE)
+    await physics_frames(3)
+    check(not game.car.is_handling_test_active(),
+        "Direct lab-to-normal transition retained Handling Lab mode")
+    check(angle_matches(game.car.max_steer_angle, serrano_default),
+        "Direct lab-to-normal transition retained test steering")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0),
+        "Direct lab-to-normal transition retained non-default grip")
+    game.start_race(RaceTrack.TrackType.HANDLING)
+    await physics_frames(3)
+    check(angle_matches(game.car.max_steer_angle, 40.0)
+        and is_equal_approx(game.car.get_front_grip_percent(), 120.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 80.0),
+        "Returning to the lab did not restore the same car's overrides")
+    game.show_track_menu()
+    await process_frames(2)
 
     reset_button.pressed.emit()
     await process_frames(2)
     check(angle_matches(game.car.max_steer_angle, serrano_default), "Reset did not restore the catalog angle")
     check(not game._handling_steering_overrides.has(serrano_style), "Reset retained the session override")
+    check(not game._handling_grip_overrides.has(serrano_style)
+        and is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0)
+        and is_equal_approx(front_grip_slider.value, 100.0)
+        and is_equal_approx(rear_grip_slider.value, 100.0),
+        "Reset did not restore 100% front/rear grip")
     check(slider_matches(slider, serrano_default), "Reset did not update the slider")
     check(game.car.is_handling_test_active(), "Reset incorrectly left Handling Lab test mode")
 
@@ -257,6 +399,9 @@ func _run() -> void:
     await process_frames(2)
     check(angle_matches(game.car.max_steer_angle, facho_default),
         "Normal race used another car's saved lab override")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0),
+        "Normal race used another car's saved grip override")
     game.car._steering = 1.0
     game.car.speed = 0.0
     check(is_equal_approx(game.car._steering_visual_angle(), RacerCar.VISUAL_STEERING_ANGLE),
@@ -267,15 +412,22 @@ func _run() -> void:
     await physics_frames(3)
     check(angle_matches(game.car.max_steer_angle, 45.0),
         "Returning to the lab did not restore that car's session override")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 130.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 70.0),
+        "Returning to the lab did not restore that car's grip override")
 
     game.queue_free()
     await process_frames(2)
     await install_game()
     check(game._handling_steering_overrides.is_empty(), "Steering overrides survived a game restart")
+    check(game._handling_grip_overrides.is_empty(), "Grip overrides survived a game restart")
     game.start_race(RaceTrack.TrackType.HANDLING)
     await physics_frames(3)
     check(angle_matches(game.car.max_steer_angle, game.car.get_standard_steering_degrees()),
         "A new game did not restore catalog steering")
+    check(is_equal_approx(game.car.get_front_grip_percent(), 100.0)
+        and is_equal_approx(game.car.get_rear_grip_percent(), 100.0),
+        "A new game did not restore 100% front/rear grip")
     for track_type in range(RaceTrack.TRACK_COUNT):
         check(transient.get_times(track_type).is_empty(), "Steering tests wrote a best time")
 

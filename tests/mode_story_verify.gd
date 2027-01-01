@@ -267,6 +267,8 @@ func _run() -> void:
                 "Unexpected story scene at index %d" % index)
 
     var preview: DriverPreview = story.get_character_preview()
+    check(story.get_alternative_portrait() != null and not story.get_alternative_portrait().is_visible_in_tree(),
+        "Alternative image portrait leaked into the original story")
     var player: AnimationPlayer
     var skeleton: Skeleton3D
     check(preview != null and preview.is_visible_in_tree(), "Story character preview is missing")

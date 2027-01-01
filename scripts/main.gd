@@ -33,6 +33,7 @@ var _previous_progress: float = RaceTrack.START_PROGRESS
 var _camera_look_target: Vector3 = Vector3.ZERO
 var _skip_camera_update: bool = false
 var _handling_steering_overrides: Dictionary = {}
+var _handling_grip_overrides: Dictionary = {}
 
 
 func _ready() -> void:
@@ -64,6 +65,7 @@ func _ready() -> void:
     menu.car_selected.connect(_on_car_selected)
     menu.controls_changed.connect(_on_controls_changed)
     menu.handling_steering_changed.connect(_on_handling_steering_changed)
+    menu.handling_grip_changed.connect(_on_handling_grip_changed)
     menu.handling_steering_reset.connect(_on_handling_steering_reset)
     menu.resume_requested.connect(resume_handling_test)
     add_child(menu)
@@ -124,11 +126,23 @@ func _on_handling_steering_changed(angle_degrees: float) -> void:
     _update_hud()
 
 
+func _on_handling_grip_changed(front_percent: float, rear_percent: float) -> void:
+    if current_track_type != RaceTrack.TrackType.HANDLING:
+        return
+    var front: float = clampf(front_percent, RacerCar.TEST_GRIP_MIN_PERCENT, RacerCar.TEST_GRIP_MAX_PERCENT)
+    var rear: float = clampf(rear_percent, RacerCar.TEST_GRIP_MIN_PERCENT, RacerCar.TEST_GRIP_MAX_PERCENT)
+    _handling_grip_overrides[current_car_style] = Vector2(front, rear)
+    car.set_handling_grip_percent(front, rear)
+    _update_hud()
+
+
 func _on_handling_steering_reset() -> void:
     if current_track_type != RaceTrack.TrackType.HANDLING:
         return
     _handling_steering_overrides.erase(current_car_style)
+    _handling_grip_overrides.erase(current_car_style)
     car.reset_handling_steering()
+    car.reset_handling_grip()
     _sync_handling_steering_menu()
     _update_hud()
 
@@ -200,6 +214,8 @@ func _apply_current_steering() -> void:
     car.set_handling_test_active(handling_lab)
     if handling_lab:
         car.set_handling_steering_degrees(_current_handling_steering_degrees())
+        var grip: Vector2 = _current_handling_grip()
+        car.set_handling_grip_percent(grip.x, grip.y)
     _sync_handling_steering_menu()
 
 
@@ -207,6 +223,10 @@ func _current_handling_steering_degrees() -> float:
     if _handling_steering_overrides.has(current_car_style):
         return float(_handling_steering_overrides[current_car_style])
     return car.get_standard_steering_degrees()
+
+
+func _current_handling_grip() -> Vector2:
+    return _handling_grip_overrides.get(current_car_style, Vector2(100.0, 100.0))
 
 
 func _sync_handling_steering_menu() -> void:
@@ -217,10 +237,13 @@ func _sync_handling_steering_menu() -> void:
         and track != null
         and track.is_handling_lab()
     )
+    var grip: Vector2 = _current_handling_grip()
     menu.set_handling_steering_context(
         handling_lab,
         _current_handling_steering_degrees(),
-        car.get_standard_steering_degrees()
+        car.get_standard_steering_degrees(),
+        grip.x,
+        grip.y
     )
 
 
@@ -529,10 +552,12 @@ func _update_hud() -> void:
     if surface_label != null:
         surface_label.visible = handling_lab and car != null
         if handling_lab and car != null:
-            surface_label.text = "Surface: %s  |  Steering: %.1f° (default %.1f°)" % [
+            surface_label.text = "Surface: %s  |  Steering: %.1f° (default %.1f°)\nGrip front/rear: %.0f%% / %.0f%% (default 100%% / 100%%)" % [
                 car.get_surface_name(),
                 car.get_handling_steering_degrees(),
                 car.get_standard_steering_degrees(),
+                car.get_front_grip_percent(),
+                car.get_rear_grip_percent(),
             ]
     if time_label != null:
         time_label.text = "No lap timer" if handling_lab else "Time " + BestTimes.format_time(race_time)
